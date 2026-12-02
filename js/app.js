@@ -50,7 +50,7 @@ function coachPhaseGroups() {
 
 function canAccessNav(view) {
   if (isAdmin())     return true;
-  if (isPhaseLead()) return ['players','training','match','monthly','idp','dashboard','insights','potential','teamreview','fitness'].includes(view);
+  if (isPhaseLead()) return ['players','training','match','monthly','idp','dashboard','insights','potential','teamreview','fitness','weekly','editsessions'].includes(view);
   if (isManager())   return ['players','match','idp','insights'].includes(view);
   return false;
 }
@@ -190,7 +190,7 @@ async function resolveCoachFromEmail(email) {
   if (loginBtn) { loginBtn.textContent = 'Sign in'; loginBtn.disabled = false; }
 
   // Show permitted nav items
-  const navViews = ['players','training','match','monthly','idp','admin','dashboard','insights','potential','fitness','teamreview'];
+  const navViews = ['players','training','match','monthly','idp','admin','dashboard','insights','potential','fitness','teamreview','weekly','editsessions'];
   navViews.forEach(v => {
     const btn = document.querySelector(`[data-view="${v}"]`);
     if (!btn) return;
@@ -243,6 +243,8 @@ window.switchView = function(v, btn) {
 
   if (v === 'training')  initTrainingView();
   if (v === 'fitness')   initFitnessView();
+  if (v === 'weekly')    initWeeklyView();
+  if (v === 'editsessions') initEditSessionsView();
   if (v === 'teamreview') { document.getElementById('tr-review-output').innerHTML = ''; window.checkMissingSessions(); }
   if (v === 'match')     initMatchView();
   if (v === 'monthly')   initMonthlyView();
@@ -365,6 +367,25 @@ window.openIDPForPlayer = function(pid) {
   }, 150);
 };
 
+// ── DATE HELPERS ──────────────────────────────────────────────────
+function isoDate(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function addDaysISO(dateStr, n) {
+  const d = new Date(dateStr + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return isoDate(d);
+}
+// Monday of the week containing dateStr (weeks run Monday to Sunday)
+function weekStartOf(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return isoDate(d);
+}
+function fmtDay(dateStr) {
+  return new Date(dateStr + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 // ── TRAINING VIEW ─────────────────────────────────────────────────
 function initTrainingView() {
   resetAttendance();
@@ -375,7 +396,7 @@ function initTrainingView() {
 
   // Block/cycle will auto-fill once a group is selected (see loadTrainingPlayers / group onchange)
   const trDateEl = document.getElementById('tr-date');
-  if (trDateEl) trDateEl.onchange = window.onTrainingDateChange;
+  if (trDateEl) trDateEl.onchange = () => window.loadTrainingPlayers();
   loadTrainingPlayers();
 }
 
@@ -424,8 +445,9 @@ function autoDetectBlock(dateStr, group) {
   // If the last saved cycle isn't recognised (e.g. blank/legacy data), just repeat it rather than guess
   if (lastIdx === -1) return { block: last.block, cycle: last.cycle || 'recognition' };
 
-  // Same day as last session? Show the same block/cycle rather than jumping ahead
-  if (dateStr && dateStr === last.date) return { block: last.block, cycle: last.cycle };
+  // Same training week (Monday to Sunday) as the last session? Keep the same block/cycle.
+  // The cycle moves on weekly, so Tuesday and Friday sessions share it.
+  if (dateStr && weekStartOf(dateStr) === weekStartOf(last.date)) return { block: last.block, cycle: last.cycle };
 
   const nextIdx = Math.min(lastIdx + 1, CYCLE_SEQUENCE.length - 1);
   return CYCLE_SEQUENCE[nextIdx];
@@ -435,7 +457,8 @@ function autoDetectBlock(dateStr, group) {
 window.onTrainingDateChange = function() {
   const date  = document.getElementById('tr-date')?.value;
   const group = document.getElementById('tr-group')?.value;
-  const next  = autoDetectBlock(date, group);
+  const saved = (date && group) ? allTraining[`${date}_${group}`] : null;
+  const next  = (saved && saved.block) ? { block: saved.block, cycle: saved.cycle || 'recognition' } : autoDetectBlock(date, group);
   if (next) {
     const blockSel = document.getElementById('tr-block');
     const cycleSel = document.getElementById('tr-cycle');
@@ -473,18 +496,27 @@ window.showBlockInfo = function(selectId, infoId) {
 
 window.loadTrainingPlayers = function() {
   const group = document.getElementById('tr-group').value;
+  const date  = document.getElementById('tr-date').value;
   const container = document.getElementById('tr-players-container');
   if (!group) { container.innerHTML = '<div class="empty-state">Select an age group to load players.</div>'; return; }
 
   // Auto-fill block/cycle now that we know the group
   window.onTrainingDateChange();
+  resetAttendance();
 
   const players = Object.entries(allPlayers).filter(([id, p]) => p.group === group)
     .sort((a, b) => a[1].lname.localeCompare(b[1].lname));
 
   if (!players.length) { container.innerHTML = '<div class="empty-state">No players in this group.</div>'; return; }
 
-  container.innerHTML = players.map(([id, p]) => `
+  const existing = date ? allTraining[`${date}_${group}`] : null;
+
+  container.innerHTML =
+    (existing
+      ? '<div class="block-info-panel" style="display:block;margin-bottom:10px;">This session is already saved. Changes you make here update it. Weekly ratings stay as they are.</div>'
+      : '') +
+    '<div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Everyone starts as present. Tap only the players who were injured, absent or not selected. Ratings are entered once a week in the Weekly tab.</div>' +
+    players.map(([id, p]) => `
     <div class="report-player-row" id="row_${id}">
       <div class="report-player-header">
         <div class="player-avatar" style="width:34px;height:34px;font-size:12px;">${initials(p)}</div>
@@ -496,25 +528,17 @@ window.loadTrainingPlayers = function() {
           <button class="att-btn" id="att_ns_${id}"      onclick="setAttendance('${id}','notselected','tr')" title="Not Selected">🔵</button>
         </div>
       </div>
-      <div class="rating-group" id="ratings_${id}">
-        <div class="rating-item">
-          <div class="rating-label">Attitude</div>
-          <div class="rating-hint">Effort levels and intensity throughout the session</div>
-          <div class="stars" id="tr_att_${id}" data-val="3">${buildStars(`tr_att_${id}`, 3)}</div>
-        </div>
-        <div class="rating-item">
-          <div class="rating-label">Communication</div>
-          <div class="rating-hint">Did they give feedback and communicate with teammates?</div>
-          <div class="stars" id="tr_comm_${id}" data-val="3">${buildStars(`tr_comm_${id}`, 3)}</div>
-        </div>
-        <div class="rating-item">
-          <div class="rating-label">Performance</div>
-          <div class="rating-hint">Overall performance and contribution to the session</div>
-          <div class="stars" id="tr_perf_${id}" data-val="3">${buildStars(`tr_perf_${id}`, 3)}</div>
-        </div>
-      </div>
     </div>
   `).join('');
+
+  // Restore saved statuses when editing an existing session
+  if (existing?.entries) {
+    Object.entries(existing.entries).forEach(([pid, e]) => {
+      if (e.attendance && e.attendance !== 'present' && document.getElementById(`row_${pid}`)) {
+        window.setAttendance(pid, e.attendance, 'tr');
+      }
+    });
+  }
 };
 
 window.saveTrainingReport = async function() {
@@ -525,30 +549,30 @@ window.saveTrainingReport = async function() {
   const players = Object.entries(allPlayers).filter(([id, p]) => p.group === group);
   if (!players.length) { toast('No players loaded.'); return; }
 
-  const entries = {};
+  const key  = `${date}_${group}`;
+  const prev = allTraining[key]?.entries || {};
+  const entries = { ...prev };
   players.forEach(([id]) => {
-    const perfEl = document.getElementById(`tr_perf_${id}`);
-    const attEl  = document.getElementById(`tr_att_${id}`);
-    const commEl = document.getElementById(`tr_comm_${id}`);
-    if (perfEl && attEl) {
-      entries[id] = {
-        performance:   parseInt(perfEl.dataset.val || 3),
-        attitude:      parseInt(attEl.dataset.val  || 3),
-        communication: parseInt(commEl?.dataset.val || 3)
-      };
+    const status = getAttendanceForPlayer(id);
+    const e = { attendance: status };
+    // Keep any weekly ratings already saved for a player who was present
+    if (status === 'present' && prev[id]) {
+      ['attitude', 'communication', 'performance', 'weekly'].forEach(k => {
+        if (prev[id][k] !== undefined) e[k] = prev[id][k];
+      });
     }
+    entries[id] = e;
   });
 
   const block = document.getElementById('tr-block')?.value || '';
   const cycle = document.getElementById('tr-cycle')?.value || '';
-  const key = `${date}_${group}`;
   await set(ref(db, `training/${key}`), {
     date, group, block, cycle,
     coach: currentCoach.name,
     coachId: currentCoach.id,
     entries
   });
-  toast('Training session saved.');
+  toast('Attendance saved. Add weekly ratings in the Weekly tab.');
 };
 
 // ── MATCH VIEW ────────────────────────────────────────────────────
@@ -1053,6 +1077,8 @@ window.renderIDP = function() {
           </div>` : ''}
         </div>
 
+        ${strengthsFocusHTML(pid)}
+
         ${(() => {
           if (!monthlyReports.length) return '';
           // Find the most recent report and pull its most substantial comment
@@ -1096,7 +1122,7 @@ window.renderIDP = function() {
           </div>
         </div>` : ''}
 
-        ${/* SEASON PROGRESSION CHART - weekly data points */`
+        ${/* SEASON PROGRESSION CHART - coach view only */ !idpCoachView ? '' : `
         <div class="idp-section">
           <div class="idp-section-title">Season progression</div>
           <div style="font-size:12px;color:var(--text3);margin-bottom:1rem;">Weekly averages across the season. Each point is the average of all sessions in that week. Training metrics are solid lines, match metrics are dashed.</div>
@@ -1452,6 +1478,7 @@ window.renderIDP = function() {
       <div class="idp-actions">
         <button class="btn-primary" onclick="window.open('idp-generator.html')">Open IDP Generator</button>
         <button class="btn-secondary" onclick="emailIDPPrompt('${pid}')">Generate email</button>
+        <button class="btn-secondary" onclick="toggleIDPCoachView()">${idpCoachView ? 'Hide' : 'Show'} season chart (coach view)</button>
       </div>
 
       ${(() => {
@@ -1501,6 +1528,14 @@ window.renderIDP = function() {
       <div class="idp-footer">
         <span>Bognor Regis Town FC Academy &bull; ${termLabel} ${year}</span>
         <span>Confidential</span>
+      </div>
+    </div>
+    <div class="form-card idp-note-editor" style="margin-top:14px;">
+      <div class="form-section-title">Coach note for ${p.fname}</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Shows under Strengths and focus areas on the IDP. It stays until you change it.</div>
+      <textarea id="idp-note-input" rows="4" style="width:100%;" placeholder="Add context for the player and parents, for example why a focus area matters and one thing to work on.">${sfEsc(p.idpNote || '')}</textarea>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="btn-primary" onclick="saveIDPNote('${pid}')">Save note</button>
       </div>
     </div>
   `;
@@ -2031,6 +2066,398 @@ function resetAttendance() {
 function getAttendanceForPlayer(pid) {
   return attendanceState[pid] || 'present';
 }
+
+// ── WEEKLY RATINGS ───────────────────────────────────────────────
+// Attendance is taken per training session. Ratings are entered once a week per player
+// and written onto each session that player attended that week, so every existing report
+// that reads session ratings keeps working. Each rating carries a "weekly" key (the Monday
+// of that week) so the IDP counts it as one data point, not two.
+const WK_METRICS = [
+  { key: 'attitude',      id: 'att',  label: 'Attitude',      hint: 'Effort levels and intensity across the week' },
+  { key: 'communication', id: 'comm', label: 'Communication', hint: 'Early, specific feedback and talk with teammates' },
+  { key: 'performance',   id: 'perf', label: 'Performance',   hint: 'Overall performance and contribution in sessions' }
+];
+const ATT_LABELS = {
+  present:     ['Present',      '#2A8C3F'],
+  injured:     ['Injured',      '#B8922A'],
+  absent:      ['Absent',       '#C0272D'],
+  notselected: ['Not selected', '#888888']
+};
+let wkSessions = [];
+
+function initWeeklyView() {
+  const sel = document.getElementById('wk-group');
+  const groups = coachPhaseGroups();
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">Select group...</option>' + groups.map(g => `<option>${g}</option>`).join('');
+  if (keep && groups.includes(keep)) sel.value = keep;
+  const d = document.getElementById('wk-date');
+  if (!d.value) d.value = weekStartOf(isoDate(new Date()));
+  window.loadWeekly();
+}
+
+window.shiftWeek = function(n) {
+  const d = document.getElementById('wk-date');
+  d.value = addDaysISO(weekStartOf(d.value || isoDate(new Date())), 7 * n);
+  window.loadWeekly();
+};
+
+window.loadWeekly = function() {
+  const group  = document.getElementById('wk-group').value;
+  const dateEl = document.getElementById('wk-date');
+  const info   = document.getElementById('wk-info');
+  const box    = document.getElementById('wk-players');
+  const actions = document.getElementById('wk-actions');
+  wkSessions = [];
+  if (!dateEl.value) dateEl.value = weekStartOf(isoDate(new Date()));
+  const weekStart = weekStartOf(dateEl.value);
+  dateEl.value = weekStart;
+  const weekEnd = addDaysISO(weekStart, 6);
+  info.innerHTML = `<div style="font-size:13px;color:var(--text2);margin-top:6px;">Week of ${fmtDay(weekStart)} to ${fmtDay(weekEnd)}</div>`;
+  actions.style.display = 'none';
+
+  if (!group) { box.innerHTML = '<div class="empty-state">Select an age group.</div>'; return; }
+
+  wkSessions = Object.entries(allTraining)
+    .filter(([k, t]) => t.group === group && t.date && t.date >= weekStart && t.date <= weekEnd)
+    .map(([k, t]) => ({ key: k, ...t }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (!wkSessions.length) {
+    box.innerHTML = '<div class="empty-state">No training attendance saved for this week. Save it in the Training tab first.</div>';
+    return;
+  }
+
+  const players = Object.entries(allPlayers).filter(([id, p]) => p.group === group)
+    .sort((a, b) => a[1].lname.localeCompare(b[1].lname));
+  if (!players.length) { box.innerHTML = '<div class="empty-state">No players in this group.</div>'; return; }
+
+  const bs = wkSessions.find(s => s.block && BLOCK_INFO[s.block]);
+  const banner = bs
+    ? `<div class="block-info-panel" style="display:block;margin-bottom:12px;">
+         <div style="font-weight:700;margin-bottom:4px;">${BLOCK_INFO[bs.block].title}</div>
+         <div>Focus: ${BLOCK_INFO[bs.block].focus}</div>
+         <div>Key behaviours: ${BLOCK_INFO[bs.block].behaviours}</div>
+       </div>`
+    : '';
+
+  const prefill = (pid, key) => {
+    const vals = [];
+    let weeklyVal = null;
+    wkSessions.forEach(s => {
+      const e = s.entries?.[pid];
+      if (!e) return;
+      const v = parseInt(e[key]);
+      if (!isNaN(v) && v > 0) {
+        vals.push(v);
+        if (e.weekly === weekStart && weeklyVal === null) weeklyVal = v;
+      }
+    });
+    if (weeklyVal !== null) return weeklyVal;
+    if (vals.length) return Math.min(5, Math.max(1, Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)));
+    return 3;
+  };
+
+  box.innerHTML = banner + players.map(([pid, p]) => {
+    const pills = wkSessions.map(s => {
+      const e = s.entries?.[pid];
+      const st = e ? (e.attendance || 'present') : null;
+      const [label, colour] = st ? ATT_LABELS[st] || [st, '#888'] : ['No record', '#888'];
+      return `<span style="padding:2px 9px;border-radius:99px;border:1px solid ${colour};color:${colour};white-space:nowrap;">${fmtDay(s.date)}: ${label}</span>`;
+    }).join('');
+    const ratable = wkSessions.some(s => {
+      const e = s.entries?.[pid];
+      return e && (!e.attendance || e.attendance === 'present');
+    });
+    const ratings = ratable
+      ? `<div class="rating-group">${WK_METRICS.map(m => {
+          const v = prefill(pid, m.key);
+          return `<div class="rating-item">
+            <div class="rating-label">${m.label}</div>
+            <div class="rating-hint">${m.hint}</div>
+            <div class="stars" id="wk_${m.id}_${pid}" data-val="${v}">${buildStars(`wk_${m.id}_${pid}`, v)}</div>
+          </div>`;
+        }).join('')}</div>`
+      : '<div style="font-size:12px;color:var(--text3);">Not present at a session this week, so no rating. If this is wrong, fix it in the Edit tab.</div>';
+    return `<div class="report-player-row">
+      <div class="report-player-header">
+        <div class="player-avatar" style="width:34px;height:34px;font-size:12px;">${initials(p)}</div>
+        <div class="report-player-name">${p.fname} ${p.lname}</div>
+        <span class="badge badge-pos">${p.pos}</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px;font-size:12px;">${pills}</div>
+      ${ratings}
+    </div>`;
+  }).join('');
+  actions.style.display = 'flex';
+};
+
+window.saveWeeklyRatings = async function() {
+  const group = document.getElementById('wk-group').value;
+  const weekStart = weekStartOf(document.getElementById('wk-date').value);
+  if (!group || !wkSessions.length) { toast('Nothing to save.'); return; }
+
+  const updates = {};
+  let rated = 0;
+  Object.entries(allPlayers).filter(([id, p]) => p.group === group).forEach(([pid]) => {
+    const vals = {};
+    for (const m of WK_METRICS) {
+      const el = document.getElementById(`wk_${m.id}_${pid}`);
+      if (!el) return;            // player was not rated (not present all week)
+      vals[m.key] = parseInt(el.dataset.val || 3);
+    }
+    let wrote = false;
+    wkSessions.forEach(s => {
+      const e = s.entries?.[pid];
+      if (!e || (e.attendance && e.attendance !== 'present')) return;
+      const base = `training/${s.key}/entries/${pid}`;
+      WK_METRICS.forEach(m => { updates[`${base}/${m.key}`] = vals[m.key]; });
+      updates[`${base}/weekly`] = weekStart;
+      wrote = true;
+    });
+    if (wrote) rated++;
+  });
+
+  if (!Object.keys(updates).length) { toast('No players to rate this week.'); return; }
+  await update(ref(db), updates);
+  toast(`Weekly ratings saved for ${rated} player${rated !== 1 ? 's' : ''}.`);
+};
+
+// ── EDIT SESSIONS ────────────────────────────────────────────────
+// Fix attendance on a saved training session or match without re-entering it.
+const ES_STATUSES = [
+  { v: 'present',     label: 'Present' },
+  { v: 'injured',     label: 'Injured' },
+  { v: 'absent',      label: 'Absent' },
+  { v: 'notselected', label: 'Not selected' }
+];
+let esState = { coll: '', key: '', statuses: {}, original: {} };
+
+function initEditSessionsView() {
+  const sel = document.getElementById('es-group');
+  const groups = coachPhaseGroups();
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">Select group...</option>' + groups.map(g => `<option>${g}</option>`).join('');
+  if (keep && groups.includes(keep)) sel.value = keep;
+  window.loadEditSessionList();
+}
+
+window.loadEditSessionList = function() {
+  const type  = document.getElementById('es-type').value;
+  const group = document.getElementById('es-group').value;
+  const sel   = document.getElementById('es-session');
+  const coll  = type === 'match' ? allMatches : allTraining;
+  const keep  = sel.value;
+  const items = group
+    ? Object.entries(coll).filter(([k, s]) => s.group === group && s.date)
+        .sort((a, b) => b[1].date.localeCompare(a[1].date))
+    : [];
+  sel.innerHTML = '<option value="">Select session...</option>' + items.map(([k, s]) =>
+    `<option value="${k}">${fmtDay(s.date)} ${s.date.slice(0, 4)}${type === 'match' && s.opposition ? ' v ' + s.opposition : ''}</option>`
+  ).join('');
+  if (keep && coll[keep]) sel.value = keep;
+  window.loadEditSession();
+};
+
+window.loadEditSession = function() {
+  const type  = document.getElementById('es-type').value;
+  const group = document.getElementById('es-group').value;
+  const key   = document.getElementById('es-session').value;
+  const box   = document.getElementById('es-players');
+  const actions = document.getElementById('es-actions');
+  const coll  = type === 'match' ? allMatches : allTraining;
+  actions.style.display = 'none';
+  esState = { coll: type === 'match' ? 'matches' : 'training', key, statuses: {}, original: {} };
+
+  if (!group) { box.innerHTML = '<div class="empty-state">Select an age group.</div>'; return; }
+  if (!key || !coll[key]) { box.innerHTML = '<div class="empty-state">Select a saved session.</div>'; return; }
+
+  const s = coll[key];
+  const players = Object.entries(allPlayers).filter(([id, p]) => p.group === group)
+    .sort((a, b) => a[1].lname.localeCompare(b[1].lname));
+
+  box.innerHTML = '<div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Changing a player to injured, absent or not selected removes their scores for this session.</div>' +
+    players.map(([pid, p]) => {
+      const e = s.entries?.[pid];
+      const st = e ? (e.attendance || 'present') : 'none';
+      esState.statuses[pid] = st;
+      esState.original[pid] = st;
+      const hasScores = e && ['attitude', 'communication', 'performance', 'mindset', 'physical', 'impact'].some(k => e[k]);
+      return `<div class="report-player-row" id="es_row_${pid}">
+        <div class="report-player-header">
+          <div class="player-avatar" style="width:34px;height:34px;font-size:12px;">${initials(p)}</div>
+          <div class="report-player-name">${p.fname} ${p.lname}</div>
+          <span class="badge badge-pos">${p.pos}</span>
+          ${st === 'none' ? '<span style="font-size:11px;color:var(--text3);">No record</span>' : (hasScores ? '<span style="font-size:11px;color:var(--text3);">Has scores</span>' : '')}
+        </div>
+        <div class="es-btns">
+          ${ES_STATUSES.map(o => `<button class="es-btn es-${o.v}${st === o.v ? ' es-on' : ''}" id="es_${pid}_${o.v}" onclick="setEditStatus('${pid}','${o.v}')">${o.label}</button>`).join('')}
+        </div>
+      </div>`;
+    }).join('');
+  actions.style.display = 'flex';
+};
+
+window.setEditStatus = function(pid, status) {
+  esState.statuses[pid] = status;
+  ES_STATUSES.forEach(o => {
+    document.getElementById(`es_${pid}_${o.v}`)?.classList.toggle('es-on', o.v === status);
+  });
+};
+
+window.saveEditedSession = async function() {
+  if (!esState.key) { toast('Select a session first.'); return; }
+  const changes = Object.keys(esState.statuses)
+    .filter(pid => esState.statuses[pid] !== esState.original[pid] && esState.statuses[pid] !== 'none');
+  if (!changes.length) { toast('No changes to save.'); return; }
+  await Promise.all(changes.map(pid => {
+    const st = esState.statuses[pid];
+    const entry = esState.coll === 'matches' && st !== 'present'
+      ? { attendance: st, position: 'N/A' }
+      : { attendance: st };
+    return set(ref(db, `${esState.coll}/${esState.key}/entries/${pid}`), entry);
+  }));
+  toast(`Updated ${changes.length} player${changes.length !== 1 ? 's' : ''}.`);
+  setTimeout(() => window.loadEditSession(), 700);
+};
+
+// ── STRENGTHS AND FOCUS (shared logic) ───────────────────────────
+// Picks a player's top and bottom metrics automatically from season to date scores.
+// A metric needs at least four rated entries. Weekly ratings count once per week.
+const SF_METRICS = [
+  { key: 'attitude',      label: 'Attitude',      src: 't' },
+  { key: 'communication', label: 'Communication', src: 't' },
+  { key: 'performance',   label: 'Performance',   src: 't' },
+  { key: 'mindset',       label: 'Mindset',       src: 'm' },
+  { key: 'physical',      label: 'Physical',      src: 'm' },
+  { key: 'impact',        label: 'Impact',        src: 'm' }
+];
+function sfEsc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function sfPresent(e) { return e && (!e.attendance || e.attendance === 'present'); }
+function sfMean(a) { return a.reduce((x, y) => x + y, 0) / a.length; }
+function sfPoints(sessions, pid, key) {
+  const seen = {}, pts = [];
+  sessions.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(s => {
+    const e = s.entries && s.entries[pid];
+    if (!sfPresent(e)) return;
+    const v = parseFloat(e[key]);
+    if (isNaN(v) || v <= 0) return;
+    if (e.weekly) { if (seen[e.weekly]) return; seen[e.weekly] = true; }
+    pts.push(v);
+  });
+  return pts;
+}
+function sfTrend(pts) {
+  if (pts.length < 4) return null;
+  const n = Math.max(1, Math.floor(pts.length / 3));
+  const diff = sfMean(pts.slice(-n)) - sfMean(pts.slice(0, n));
+  return Math.abs(diff) < 0.25 ? { dir: 'stable', diff } : { dir: diff > 0 ? 'up' : 'down', diff };
+}
+function buildStrengthsFocus(pid) {
+  const p = allPlayers[pid];
+  if (!p) return null;
+  const tr = Object.values(allTraining).filter(t => t.date && t.entries);
+  const mt = Object.values(allMatches).filter(m => m.date && m.entries);
+  const rows = [];
+  SF_METRICS.forEach(m => {
+    const src = m.src === 't' ? tr : mt;
+    const pts = sfPoints(src, pid, m.key);
+    if (pts.length < 4) return;
+    const gv = [];
+    src.filter(s => s.group === p.group).forEach(s => {
+      Object.values(s.entries).forEach(e => {
+        if (!sfPresent(e)) return;
+        const v = parseFloat(e[m.key]);
+        if (!isNaN(v) && v > 0) gv.push(v);
+      });
+    });
+    const avg = sfMean(pts);
+    const grp = gv.length ? sfMean(gv) : null;
+    rows.push({ key: m.key, label: m.label, avg, grp, gap: grp === null ? null : avg - grp, trend: sfTrend(pts) });
+  });
+  const k = rows.length >= 4 ? 2 : (rows.length >= 2 ? 1 : 0);
+  const sorted = rows.slice().sort((a, b) => b.avg - a.avg);
+  return {
+    rows, k,
+    strengths: k ? sorted.slice(0, k) : [],
+    focus:     k ? sorted.slice(-k).reverse() : []
+  };
+}
+function sfDetail(r) {
+  let t = '';
+  if (r.gap !== null) {
+    t = Math.abs(r.gap) < 0.15
+      ? 'In line with the group average'
+      : `${Math.abs(r.gap).toFixed(1)} ${r.gap > 0 ? 'above' : 'below'} the group average`;
+  }
+  if (r.trend) {
+    const col = { up: '#2A8C3F', down: '#C0272D', stable: '#888888' }[r.trend.dir];
+    const arrow = { up: '&#8593;', down: '&#8595;', stable: '&#8594;' }[r.trend.dir];
+    const lbl = r.trend.dir === 'stable' ? 'Stable' : (r.trend.dir === 'up' ? '+' : '') + r.trend.diff.toFixed(1);
+    t += `${t ? ' &middot; ' : ''}<span style="font-weight:700;color:${col};">${arrow} ${lbl}</span>`;
+  }
+  return t;
+}
+function sfColumn(title, colour, items) {
+  return `<div style="flex:1;min-width:220px;border-top:3px solid ${colour};background:var(--bg2,#f5f5f2);border-radius:8px;padding:12px 14px;">
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:${colour};margin-bottom:8px;">${title}</div>
+    ${items.map(r => `<div style="margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+        <span style="font-weight:700;font-size:14px;">${r.label}</span>
+        <span style="font-weight:700;font-size:14px;color:${colour};">${r.avg.toFixed(1)}/5</span>
+      </div>
+      <div style="font-size:12px;color:var(--text2,#555);">${sfDetail(r)}</div>
+    </div>`).join('')}
+  </div>`;
+}
+function strengthsFocusHTML(pid) {
+  const res = buildStrengthsFocus(pid);
+  const p = allPlayers[pid] || {};
+  let html = '<div class="idp-section"><div class="idp-section-title">Strengths and focus areas</div>';
+  if (!res || res.k === 0) {
+    html += '<div style="font-size:13px;color:var(--text3,#888);">Not enough data yet. This view appears once there are at least four rated entries in two or more areas.</div>';
+  } else {
+    html += `<div style="font-size:12px;color:var(--text3,#888);margin-bottom:10px;">Season to date, from your training and match scores, compared with the group average.</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        ${sfColumn('Strengths', '#2A8C3F', res.strengths)}
+        ${sfColumn('Focus areas', '#e07000', res.focus)}
+      </div>`;
+  }
+  if (p.idpNote) {
+    const when = p.idpNoteUpdated
+      ? new Date(p.idpNoteUpdated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      : '';
+    html += `<div style="margin-top:12px;padding:12px 14px;border-left:4px solid #B8922A;background:var(--bg2,#f5f5f2);border-radius:6px;">
+      <div style="font-size:11px;font-weight:700;color:#B8922A;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Coach note${when ? ' &bull; updated ' + when : ''}${p.idpNoteBy ? ' &bull; ' + sfEsc(p.idpNoteBy) : ''}</div>
+      <div style="font-size:13px;line-height:1.5;white-space:pre-wrap;">${sfEsc(p.idpNote)}</div>
+    </div>`;
+  }
+  return html + '</div>';
+}
+
+// ── IDP COACH NOTE + COACH VIEW ──────────────────────────────────
+let idpCoachView = false;
+window.toggleIDPCoachView = function() {
+  idpCoachView = !idpCoachView;
+  renderIDP();
+};
+
+window.saveIDPNote = async function(pid) {
+  const text = (document.getElementById('idp-note-input')?.value || '').trim();
+  if (text) {
+    await update(ref(db, `players/${pid}`), {
+      idpNote: text,
+      idpNoteUpdated: new Date().toISOString(),
+      idpNoteBy: currentCoach?.name || ''
+    });
+  } else {
+    await update(ref(db, `players/${pid}`), { idpNote: null, idpNoteUpdated: null, idpNoteBy: null });
+  }
+  toast('Coach note saved.');
+  setTimeout(renderIDP, 400);
+};
 
 // ── TEAM REVIEW ──────────────────────────────────────────────────
 
