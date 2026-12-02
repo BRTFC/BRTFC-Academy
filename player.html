@@ -614,6 +614,122 @@ function renderHome() {
   }
 }
 
+// ── STRENGTHS AND FOCUS (shared logic) ───────────────────────────
+// Picks a player's top and bottom metrics automatically from season to date scores.
+// A metric needs at least four rated entries. Weekly ratings count once per week.
+const SF_METRICS = [
+  { key: 'attitude',      label: 'Attitude',      src: 't' },
+  { key: 'communication', label: 'Communication', src: 't' },
+  { key: 'performance',   label: 'Performance',   src: 't' },
+  { key: 'mindset',       label: 'Mindset',       src: 'm' },
+  { key: 'physical',      label: 'Physical',      src: 'm' },
+  { key: 'impact',        label: 'Impact',        src: 'm' }
+];
+function sfEsc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function sfPresent(e) { return e && (!e.attendance || e.attendance === 'present'); }
+function sfMean(a) { return a.reduce((x, y) => x + y, 0) / a.length; }
+function sfPoints(sessions, pid, key) {
+  const seen = {}, pts = [];
+  sessions.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(s => {
+    const e = s.entries && s.entries[pid];
+    if (!sfPresent(e)) return;
+    const v = parseFloat(e[key]);
+    if (isNaN(v) || v <= 0) return;
+    if (e.weekly) { if (seen[e.weekly]) return; seen[e.weekly] = true; }
+    pts.push(v);
+  });
+  return pts;
+}
+function sfTrend(pts) {
+  if (pts.length < 4) return null;
+  const n = Math.max(1, Math.floor(pts.length / 3));
+  const diff = sfMean(pts.slice(-n)) - sfMean(pts.slice(0, n));
+  return Math.abs(diff) < 0.25 ? { dir: 'stable', diff } : { dir: diff > 0 ? 'up' : 'down', diff };
+}
+function buildStrengthsFocus(pid) {
+  const p = allPlayers[pid];
+  if (!p) return null;
+  const tr = Object.values(allTraining).filter(t => t.date && t.entries);
+  const mt = Object.values(allMatches).filter(m => m.date && m.entries);
+  const rows = [];
+  SF_METRICS.forEach(m => {
+    const src = m.src === 't' ? tr : mt;
+    const pts = sfPoints(src, pid, m.key);
+    if (pts.length < 4) return;
+    const gv = [];
+    src.filter(s => s.group === p.group).forEach(s => {
+      Object.values(s.entries).forEach(e => {
+        if (!sfPresent(e)) return;
+        const v = parseFloat(e[m.key]);
+        if (!isNaN(v) && v > 0) gv.push(v);
+      });
+    });
+    const avg = sfMean(pts);
+    const grp = gv.length ? sfMean(gv) : null;
+    rows.push({ key: m.key, label: m.label, avg, grp, gap: grp === null ? null : avg - grp, trend: sfTrend(pts) });
+  });
+  const k = rows.length >= 4 ? 2 : (rows.length >= 2 ? 1 : 0);
+  const sorted = rows.slice().sort((a, b) => b.avg - a.avg);
+  return {
+    rows, k,
+    strengths: k ? sorted.slice(0, k) : [],
+    focus:     k ? sorted.slice(-k).reverse() : []
+  };
+}
+function sfDetail(r) {
+  let t = '';
+  if (r.gap !== null) {
+    t = Math.abs(r.gap) < 0.15
+      ? 'In line with the group average'
+      : `${Math.abs(r.gap).toFixed(1)} ${r.gap > 0 ? 'above' : 'below'} the group average`;
+  }
+  if (r.trend) {
+    const col = { up: '#2A8C3F', down: '#C0272D', stable: '#888888' }[r.trend.dir];
+    const arrow = { up: '&#8593;', down: '&#8595;', stable: '&#8594;' }[r.trend.dir];
+    const lbl = r.trend.dir === 'stable' ? 'Stable' : (r.trend.dir === 'up' ? '+' : '') + r.trend.diff.toFixed(1);
+    t += `${t ? ' &middot; ' : ''}<span style="font-weight:700;color:${col};">${arrow} ${lbl}</span>`;
+  }
+  return t;
+}
+function sfColumn(title, colour, items) {
+  return `<div style="flex:1;min-width:220px;border-top:3px solid ${colour};background:var(--bg2,#f5f5f2);border-radius:8px;padding:12px 14px;">
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:${colour};margin-bottom:8px;">${title}</div>
+    ${items.map(r => `<div style="margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+        <span style="font-weight:700;font-size:14px;">${r.label}</span>
+        <span style="font-weight:700;font-size:14px;color:${colour};">${r.avg.toFixed(1)}/5</span>
+      </div>
+      <div style="font-size:12px;color:var(--text2,#555);">${sfDetail(r)}</div>
+    </div>`).join('')}
+  </div>`;
+}
+function strengthsFocusHTML(pid) {
+  const res = buildStrengthsFocus(pid);
+  const p = allPlayers[pid] || {};
+  let html = '<div class="idp-section"><div class="idp-section-title">Strengths and focus areas</div>';
+  if (!res || res.k === 0) {
+    html += '<div style="font-size:13px;color:var(--text3,#888);">Not enough data yet. This view appears once there are at least four rated entries in two or more areas.</div>';
+  } else {
+    html += `<div style="font-size:12px;color:var(--text3,#888);margin-bottom:10px;">Season to date, from your training and match scores, compared with the group average.</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        ${sfColumn('Strengths', '#2A8C3F', res.strengths)}
+        ${sfColumn('Focus areas', '#e07000', res.focus)}
+      </div>`;
+  }
+  if (p.idpNote) {
+    const when = p.idpNoteUpdated
+      ? new Date(p.idpNoteUpdated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+      : '';
+    html += `<div style="margin-top:12px;padding:12px 14px;border-left:4px solid #B8922A;background:var(--bg2,#f5f5f2);border-radius:6px;">
+      <div style="font-size:11px;font-weight:700;color:#B8922A;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Coach note${when ? ' &bull; updated ' + when : ''}${p.idpNoteBy ? ' &bull; ' + sfEsc(p.idpNoteBy) : ''}</div>
+      <div style="font-size:13px;line-height:1.5;white-space:pre-wrap;">${sfEsc(p.idpNote)}</div>
+    </div>`;
+  }
+  return html + '</div>';
+}
+
 // ── IDP ──────────────────────────────────────────────────────────
 function renderIDP() {
   const pid   = currentPlayer.id;
@@ -649,6 +765,8 @@ function renderIDP() {
     ${mt.length?`<div class="metric-item"><div class="metric-val">${mt.length}</div><div class="metric-lbl">Matches</div></div>`:''}
     ${mo.length?`<div class="metric-item"><div class="metric-val">${mo.length}</div><div class="metric-lbl">Reviews</div></div>`:''}
   </div>`;
+
+  html += strengthsFocusHTML(pid);
 
   if (tr.length) {
     html += `<div class="idp-section">
