@@ -981,7 +981,7 @@ textarea { min-height: 88px; resize: vertical; }
 
 /* ── PRINT ───────────────────────────────────── */
 @media print {
-  .app-nav, .app-header, .idp-actions, .idp-controls, .btn-row, .dash-controls { display: none !important; }
+  .app-nav, .app-header, .idp-actions, .idp-controls, .btn-row, .dash-controls, .idp-note-editor { display: none !important; }
   .app-main { padding: 0; }
   .idp-doc { box-shadow: none; border-radius: 0; }
   .idp-header-band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -1017,10 +1017,8 @@ textarea { min-height: 88px; resize: vertical; }
 .att-btn:active { transform: scale(0.92); }
 .att-active-injured { background: var(--amber-light); border-color: var(--amber); }
 .att-active-absent  { background: var(--red-light);   border-color: var(--red); }
-.att-active-ns      { background: #e8edf5;             border-color: #5b7bbd; }
 .att-row-injured { border-color: var(--amber); background: var(--amber-light); }
 .att-row-absent  { border-color: var(--red);   background: var(--red-light); }
-.att-row-ns      { border-color: #5b7bbd;      background: #f0f3f9; opacity: 0.75; }
 
 /* ── SQUAD INSIGHTS ──────────────────────────── */
 .insights-controls { display: flex; gap: 8px; margin-bottom: 1.25rem; flex-wrap: wrap; }
@@ -1102,3 +1100,11 @@ textarea { min-height: 88px; resize: vertical; }
   #printable-pin-sheet { display: block !important; }
   #printable-pin-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ── EDIT SESSIONS ───────────────────────────── */
+.es-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.es-btn { padding: 7px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--bg); color: var(--text2); font-size: 13px; cursor: pointer; font-family: inherit; }
+.es-btn.es-on.es-present { background: #2A8C3F; border-color: #2A8C3F; color: #fff; }
+.es-btn.es-on.es-injured { background: #B8922A; border-color: #B8922A; color: #fff; }
+.es-btn.es-on.es-absent { background: #C0272D; border-color: #C0272D; color: #fff; }
+.es-btn.es-on.es-notselected { background: #6b6b6b; border-color: #6b6b6b; color: #fff; }
