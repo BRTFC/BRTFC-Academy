@@ -50,6 +50,8 @@
   <nav class="app-nav" id="app-nav">
     <button class="nav-btn hidden" data-view="players" onclick="switchView('players',this)">Players</button>
     <button class="nav-btn hidden" data-view="training" onclick="switchView('training',this)">Training</button>
+    <button class="nav-btn hidden" data-view="weekly" onclick="switchView('weekly',this)">Weekly</button>
+    <button class="nav-btn hidden" data-view="editsessions" onclick="switchView('editsessions',this)">Edit</button>
     <button class="nav-btn hidden" data-view="match" onclick="switchView('match',this)">Match</button>
     <button class="nav-btn hidden" data-view="monthly" onclick="switchView('monthly',this)">Reviews</button>
     <button class="nav-btn hidden" data-view="idp" onclick="switchView('idp',this)">IDP</button>
@@ -84,7 +86,7 @@
         <div class="form-row">
           <div class="form-group">
             <label>Date</label>
-            <input type="date" id="tr-date" onchange="onTrainingDateChange()">
+            <input type="date" id="tr-date" onchange="loadTrainingPlayers()">
           </div>
           <div class="form-group">
             <label>Age group</label>
@@ -123,7 +125,7 @@
         <div class="empty-state">Select an age group to load players.</div>
       </div>
       <div class="form-actions">
-        <button class="btn-primary" onclick="saveTrainingReport()">Save session report</button>
+        <button class="btn-primary" onclick="saveTrainingReport()">Save attendance</button>
       </div>
     </div>
 
@@ -747,6 +749,69 @@
         </div>
       </div>
       <div id="fit-form-container"></div>
+    </div>
+
+
+    <!-- WEEKLY RATINGS -->
+    <div id="view-weekly" class="view hidden">
+      <div class="view-header">
+        <div class="page-title">Weekly ratings</div>
+        <div style="font-size:13px;color:var(--text2);margin-top:4px;">Rate each player once for the week. Attendance comes from the sessions saved in the Training tab. A player who missed one session is rated from the one they attended.</div>
+      </div>
+      <div class="form-card">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Age group</label>
+            <select id="wk-group" onchange="loadWeekly()"><option value="">Select group...</option></select>
+          </div>
+          <div class="form-group">
+            <label>Week commencing (Monday)</label>
+            <input type="date" id="wk-date" onchange="loadWeekly()">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn-secondary" onclick="shiftWeek(-1)">Previous week</button>
+          <button class="btn-secondary" onclick="shiftWeek(1)">Next week</button>
+        </div>
+        <div id="wk-info"></div>
+      </div>
+      <div id="wk-players"><div class="empty-state">Select an age group.</div></div>
+      <div class="form-actions" id="wk-actions" style="display:none;">
+        <button class="btn-primary" onclick="saveWeeklyRatings()">Save weekly ratings</button>
+      </div>
+    </div>
+
+    <!-- EDIT SESSIONS -->
+    <div id="view-editsessions" class="view hidden">
+      <div class="view-header">
+        <div class="page-title">Edit a saved session</div>
+        <div style="font-size:13px;color:var(--text2);margin-top:4px;">Correct a player's attendance on a training session or match you already saved.</div>
+      </div>
+      <div class="form-card">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Type</label>
+            <select id="es-type" onchange="loadEditSessionList()">
+              <option value="training">Training</option>
+              <option value="match">Match</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Age group</label>
+            <select id="es-group" onchange="loadEditSessionList()"><option value="">Select group...</option></select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Session</label>
+            <select id="es-session" onchange="loadEditSession()"><option value="">Select session...</option></select>
+          </div>
+        </div>
+      </div>
+      <div id="es-players"><div class="empty-state">Select an age group.</div></div>
+      <div class="form-actions" id="es-actions" style="display:none;">
+        <button class="btn-primary" onclick="saveEditedSession()">Save changes</button>
+      </div>
     </div>
 
   </main>
