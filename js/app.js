@@ -245,7 +245,7 @@ window.switchView = function(v, btn) {
   if (v === 'fitness')   initFitnessView();
   if (v === 'weekly')    initWeeklyView();
   if (v === 'editsessions') initEditSessionsView();
-  if (v === 'teamreview') { document.getElementById('tr-review-output').innerHTML = ''; window.checkMissingSessions(); }
+  if (v === 'teamreview') { document.getElementById('tr-review-output').innerHTML = ''; window.checkMissingSessions(); window.auditAttendance(); }
   if (v === 'match')     initMatchView();
   if (v === 'monthly')   initMonthlyView();
   if (v === 'admin')     renderAdminPlayers();
@@ -610,6 +610,7 @@ function initMatchView() {
 window.loadMatchPlayers = function() {
   const group = document.getElementById('mr-group').value;
   const container = document.getElementById('mr-players-container');
+  resetAttendance();
   if (!group) { container.innerHTML = '<div class="empty-state">Select an age group to load players.</div>'; return; }
 
   const players = Object.entries(allPlayers).filter(([id, p]) => p.group === group)
@@ -911,8 +912,8 @@ window.renderIDP = function() {
   const p = allPlayers[pid];
   if (!p) { output.innerHTML = '<div class="empty-state">Player not found.</div>'; return; }
 
-  const termLabel = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)' }[termNo];
-  const termRange = getTermRange(parseInt(termNo));
+  const termLabel = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)', 'all': 'All terms (season to date)' }[termNo];
+  const termRange = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
 
   // Filter data to this term
   const trainSessions = Object.values(allTraining).filter(t =>
@@ -1064,11 +1065,11 @@ window.renderIDP = function() {
           <div class="idp-metric-grid">
             <div class="idp-metric"><div class="idp-metric-val">${trainSessions.length}</div><div class="idp-metric-lbl">Training sessions</div></div>
             <div class="idp-metric"><div class="idp-metric-val">${matchSessions.length}</div><div class="idp-metric-lbl">Matches</div></div>
-            <div class="idp-metric"><div class="idp-metric-val">${attendStats ? attendStats.pct + '%' : 'N/A'}</div><div class="idp-metric-lbl">Attendance</div></div>
+            <div class="idp-metric"><div class="idp-metric-val">${attendStats && attendStats.pct !== null ? attendStats.pct + '%' : 'N/A'}</div><div class="idp-metric-lbl">Attendance</div></div>
             <div class="idp-metric"><div class="idp-metric-val">${trainPerfAvg || 'N/A'}</div><div class="idp-metric-lbl">Training avg</div></div>
             <div class="idp-metric"><div class="idp-metric-val">${matchMindsetAvg || 'N/A'}</div><div class="idp-metric-lbl">Match avg</div></div>
           </div>
-          ${attendStats && attendStats.pct < 85 ? `
+          ${attendStats && attendStats.enough && attendStats.pct < 85 ? `
           <div style="background:var(--red-light);border-left:4px solid var(--red);border-radius:var(--r-sm);padding:10px 14px;margin-top:10px;font-size:13px;color:var(--red);">
             <strong>Attendance flag:</strong> ${attendStats.pct}% attendance this term is below the 85% threshold.
             ${attendStats.injured     ? `${attendStats.injured} session${attendStats.injured!==1?'s':''} missed through injury.` : ''}
@@ -1106,20 +1107,27 @@ window.renderIDP = function() {
           </div>`;
         })()}
 
+        ${attendStats && attendStats.total === 0 ? `
+        <div class="idp-section">
+          <div class="idp-section-title">Attendance</div>
+          <div style="font-size:13px;color:var(--text3);">Attendance was not recorded for the sessions saved so far, so no figure is shown yet.</div>
+        </div>` : ''}
+
         ${attendStats && attendStats.total > 0 ? `
         <div class="idp-section">
           <div class="idp-section-title">Attendance</div>
           <div class="idp-metric-grid">
-            <div class="idp-metric"><div class="idp-metric-val" style="color:${attendStats.pct < 85 ? 'var(--red)' : 'var(--green-dark)'}">${attendStats.pct}%</div><div class="idp-metric-lbl">Attendance rate</div></div>
+            <div class="idp-metric"><div class="idp-metric-val" style="color:${attendStats.enough && attendStats.pct < 85 ? 'var(--red)' : 'var(--green-dark)'}">${attendStats.pct === null ? 'N/A' : attendStats.pct + '%'}</div><div class="idp-metric-lbl">Attendance rate</div></div>
             <div class="idp-metric"><div class="idp-metric-val">${attendStats.present}</div><div class="idp-metric-lbl">Present</div></div>
             <div class="idp-metric"><div class="idp-metric-val">${attendStats.injured}</div><div class="idp-metric-lbl">Injured</div></div>
             <div class="idp-metric"><div class="idp-metric-val">${attendStats.absent}</div><div class="idp-metric-lbl">Absent</div></div>
             ${attendStats.notSelected ? `<div class="idp-metric"><div class="idp-metric-val" style="color:var(--text2);">${attendStats.notSelected}</div><div class="idp-metric-lbl">Not Selected</div></div>` : ''}
           </div>
           <div class="idp-bar-row">
-            <div class="idp-bar-labels"><span>Attendance</span><span>${attendStats.pct}%</span></div>
-            <div class="idp-bar-track"><div class="idp-bar-fill" style="width:${attendStats.pct}%;background:${attendStats.pct < 85 ? 'linear-gradient(90deg,#e07000,#f09030)' : 'linear-gradient(90deg,#1a5c28,#2A8C3F)'};"></div></div>
+            <div class="idp-bar-labels"><span>Attendance</span><span>${attendStats.pct === null ? 'N/A' : attendStats.pct + '%'}</span></div>
+            <div class="idp-bar-track"><div class="idp-bar-fill" style="width:${attendStats.pct || 0}%;background:${attendStats.enough && attendStats.pct < 85 ? 'linear-gradient(90deg,#e07000,#f09030)' : 'linear-gradient(90deg,#1a5c28,#2A8C3F)'};"></div></div>
           </div>
+          ${attendStats.total < attendStats.saved ? `<div style="font-size:12px;color:var(--text3);margin-top:8px;">Based on ${attendStats.total} of ${attendStats.saved} sessions. Earlier sessions have no attendance record.</div>` : ''}
         </div>` : ''}
 
         ${/* SEASON PROGRESSION CHART - coach view only */ !idpCoachView ? '' : `
@@ -1578,9 +1586,9 @@ window.emailIDPPrompt = function(pid) {
   const p = allPlayers[pid];
   if (!p) return;
   const termNo = document.getElementById('idp-term').value;
-  const termLabel = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)' }[termNo];
+  const termLabel = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)', 'all': 'All terms (season to date)' }[termNo];
   const goals = Object.values(allGoals).filter(g => g.pid === pid).slice(0, 2);
-  const termRange = getTermRange(parseInt(termNo));
+  const termRange = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
   const trainSessions = Object.values(allTraining).filter(t => t.entries?.[pid] && inTermRange(t.date, termRange));
   const matchSessions = Object.values(allMatches).filter(m => m.entries?.[pid] && inTermRange(m.date, termRange));
   const trainPerfAvg = calcAvg(trainSessions.map(t => t.entries[pid].performance));
@@ -2461,6 +2469,32 @@ window.saveIDPNote = async function(pid) {
 
 // ── TEAM REVIEW ──────────────────────────────────────────────────
 
+// ── ATTENDANCE AUDIT ─────────────────────────────────────────────
+// A session counts as "recorded" if at least one player entry carries an attendance status.
+// Sessions saved before attendance was stored properly have none, so every player counts as present.
+window.auditAttendance = function() {
+  const out = document.getElementById('tr-audit-output');
+  if (!out) return;
+  const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const block = (label, coll, g) => {
+    const sess = Object.values(coll).filter(s => s.group === g && s.date && s.entries)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (!sess.length) return '';
+    const recorded = sess.filter(s => Object.values(s.entries).some(e => e.attendance));
+    const unrecorded = sess.filter(s => !Object.values(s.entries).some(e => e.attendance));
+    const noAbs = recorded.filter(s => Object.values(s.entries).every(e => e.attendance === 'present'));
+    return '<div style="font-size:13px;margin-top:6px;"><strong>' + label + ':</strong> ' + sess.length + ' saved, ' + recorded.length + ' with attendance recorded'
+      + (noAbs.length ? ' (' + noAbs.length + ' with nobody missing)' : '') + '.'
+      + (unrecorded.length ? '<div style="color:var(--red,#c0392b);margin-top:2px;">' + unrecorded.length + ' with no attendance recorded, so every player counts as present: '
+        + unrecorded.map(s => fmt(s.date)).join(' &middot; ') + '</div>' : '')
+      + '</div>';
+  };
+  out.innerHTML = coachPhaseGroups().map(g =>
+    '<div class="form-card" style="margin-bottom:10px;"><strong>' + g + '</strong>'
+    + block('Training', allTraining, g) + block('Matches', allMatches, g) + '</div>'
+  ).join('') || '<div class="empty-state">No age groups to check.</div>';
+};
+
 // ── MISSING SESSIONS CHECK ───────────────────────────────────────
 // Scheduled training days per group (JS getDay: Tue=2, Thu=4, Fri=5)
 const TRAINING_DAYS = { U14:[2,5], U15:[2,5], U16:[2,4], U18:[2,4] };
@@ -2560,9 +2594,11 @@ window.renderTeamReview = function() {
 
   // ── Attendance ────────────────────────────────────────────────
   const totalSessions = trainSessions.length + matchSessions.length;
+  const attTrain = trainSessions.filter(sessionHasAttendance);
+  const attMatch = matchSessions.filter(sessionHasAttendance);
   let presentCount = 0, injuredCount = 0, absentCount = 0, nsCount = 0;
   pids.forEach(pid => {
-    trainSessions.forEach(t => {
+    attTrain.forEach(t => {
       if (!t.entries[pid]) return;
       const att = t.entries[pid].attendance || 'present';
       if (att === 'present') presentCount++;
@@ -2570,7 +2606,7 @@ window.renderTeamReview = function() {
       else if (att === 'absent') absentCount++;
       else if (att === 'notselected') nsCount++;
     });
-    matchSessions.forEach(m => {
+    attMatch.forEach(m => {
       if (!m.entries[pid]) return;
       const att = m.entries[pid].attendance || 'present';
       if (att === 'present') presentCount++;
@@ -2579,14 +2615,13 @@ window.renderTeamReview = function() {
       else if (att === 'notselected') nsCount++;
     });
   });
-  const totalSlots = players.length * totalSessions;
-  const countableSlots = totalSlots - nsCount;
+  const countableSlots = presentCount + injuredCount + absentCount;
   const attPct = pct(presentCount, countableSlots);
 
   // ── Player attendance table ───────────────────────────────────
   const playerAttRows = players.map(([pid, p]) => {
     let pp=0, ii=0, aa=0, nn=0;
-    [...trainSessions, ...matchSessions].forEach(s => {
+    [...attTrain, ...attMatch].forEach(s => {
       if (!s.entries?.[pid]) return;
       const att = s.entries[pid].attendance || 'present';
       if (att==='present') pp++;
@@ -2594,10 +2629,10 @@ window.renderTeamReview = function() {
       else if (att==='absent') aa++;
       else if (att==='notselected') nn++;
     });
-    const countable = totalSessions - nn;
+    const countable = pp + ii + aa;
     const playerPct = pct(pp, countable);
-    const flagColor = playerPct < 85 ? '#C0272D' : '#2A8C3F';
-    return { pid, p, pp, ii, aa, nn, playerPct, flagColor };
+    const flagColor = (countable >= ATT_MIN_FLAG && playerPct < 85) ? '#C0272D' : '#2A8C3F';
+    return { pid, p, pp, ii, aa, nn, playerPct, flagColor, countable };
   }).sort((a,b) => a.playerPct - b.playerPct);
 
   // ── Group rating averages ─────────────────────────────────────
@@ -2680,8 +2715,9 @@ window.renderTeamReview = function() {
     <!-- Attendance summary -->
     <div style="margin-bottom:20px;">
       <div style="font-size:13px;font-weight:700;color:#0f3d1a;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;">Attendance Summary</div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:8px;">Counts ${attTrain.length} of ${trainSessions.length} training sessions and ${attMatch.length} of ${matchSessions.length} matches that have attendance recorded. Sessions saved without it are left out.</div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-        <div style="flex:1;min-width:110px;padding:14px;background:var(--bg2);border-radius:8px;border-top:3px solid ${attPct>=85?'#2A8C3F':'#C0272D'};">
+        <div style="flex:1;min-width:110px;padding:14px;background:var(--bg2);border-radius:8px;border-top:3px solid ${(countableSlots < ATT_MIN_FLAG || attPct>=85)?'#2A8C3F':'#C0272D'};">
           <div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Group attendance</div>
           <div style="font-size:24px;font-weight:700;color:${attPct>=85?'#2A8C3F':'#C0272D'};">${attPct}%</div>
         </div>
@@ -2719,7 +2755,7 @@ window.renderTeamReview = function() {
             <td style="padding:7px 10px;text-align:center;">${r.ii || '-'}</td>
             <td style="padding:7px 10px;text-align:center;color:${r.aa>0?'#C0272D':'inherit'};">${r.aa || '-'}</td>
             <td style="padding:7px 10px;text-align:center;color:var(--text3);">${r.nn || '-'}</td>
-            <td style="padding:7px 10px;text-align:center;font-weight:700;color:${r.flagColor};">${r.playerPct}%</td>
+            <td style="padding:7px 10px;text-align:center;font-weight:700;color:${r.flagColor};">${r.countable ? r.playerPct + '%' : '-'}</td>
           </tr>`).join('')}
         </tbody>
       </table>
@@ -3131,24 +3167,31 @@ function calcAvg(vals) {
   return (clean.reduce((a, b) => a + b, 0) / clean.length).toFixed(1);
 }
 
+// A session has an attendance record if at least one player entry carries a status.
+// Older sessions saved none, so they would count every player as present. They are left out.
+function sessionHasAttendance(s) {
+  return !!s && !!s.entries && Object.values(s.entries).some(e => e && e.attendance);
+}
+const ATT_MIN_FLAG = 6; // recorded sessions needed before a low attendance flag shows
+
 function getPlayerAttendanceStats(pid) {
-  const allSessions = [
+  const saved = [
     ...Object.values(allTraining),
     ...Object.values(allMatches)
   ].filter(s => s.entries?.[pid]);
+  if (!saved.length) return null;
 
-  const total    = allSessions.length;
-  if (!total) return null;
-
-  const notSelected = allSessions.filter(s => s.entries[pid].attendance === 'notselected').length;
-  // Not Selected sessions are excluded from attendance calculation entirely
+  const rec = saved.filter(sessionHasAttendance);
+  const total       = rec.length;
+  const notSelected = rec.filter(s => s.entries[pid].attendance === 'notselected').length;
+  // Not Selected sessions are excluded from the attendance calculation entirely
   const countable   = total - notSelected;
-  const present     = allSessions.filter(s => !s.entries[pid].attendance || s.entries[pid].attendance === 'present').length;
-  const injured     = allSessions.filter(s => s.entries[pid].attendance === 'injured').length;
-  const absent      = allSessions.filter(s => s.entries[pid].attendance === 'absent').length;
-  const pct         = countable > 0 ? Math.round((present / countable) * 100) : 100;
+  const present     = rec.filter(s => !s.entries[pid].attendance || s.entries[pid].attendance === 'present').length;
+  const injured     = rec.filter(s => s.entries[pid].attendance === 'injured').length;
+  const absent      = rec.filter(s => s.entries[pid].attendance === 'absent').length;
+  const pct         = countable > 0 ? Math.round((present / countable) * 100) : null;
 
-  return { total, countable, present, injured, absent, notSelected, pct };
+  return { total, saved: saved.length, countable, present, injured, absent, notSelected, pct, enough: countable >= ATT_MIN_FLAG };
 }
 
 function getPlayerOverallAvg(pid) {
@@ -3162,6 +3205,7 @@ function getPlayerOverallAvg(pid) {
 }
 
 function getTermRange(termNo) {
+  if (termNo === 'all') return { start: '0000-01-01', end: '9999-12-31' };
   const t = termDates[termNo];
   if (t?.start && t?.end) return { start: t.start, end: t.end };
   const y = new Date().getFullYear();
@@ -3430,7 +3474,7 @@ window.renderDashboard = function() {
 
     const lowCount   = allAvgs.filter(v => v < 2.5).length;
     const attStats   = getPlayerAttendanceStats(pid);
-    const attFlag    = attStats && attStats.pct < 85;
+    const attFlag    = attStats && attStats.enough && attStats.pct < 85;
     if (lowCount >= 2 || attFlag) {
       const overall = allAvgs.length ? (allAvgs.reduce((a,b)=>a+b,0)/allAvgs.length).toFixed(1) : 'N/A';
       flags.push({ pid, p, overall, lowCount, attStats, attFlag });
