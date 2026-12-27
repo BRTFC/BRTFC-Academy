@@ -277,6 +277,7 @@
           <option value="1">Term 1 (Aug-Oct)</option>
           <option value="2">Term 2 (Nov-Jan)</option>
           <option value="3">Term 3 (Feb-Apr)</option>
+          <option value="all">All terms (season to date)</option>
         </select>
       </div>
       <div id="idp-output"></div>
@@ -682,6 +683,11 @@
       <div class="view-header">
         <div class="page-title">Team Review</div>
         <div style="font-size:13px;color:var(--text2);margin-top:4px;">Full season to date. Includes attendance, ratings, DNA compliance, and block coverage.</div>
+      </div>
+      <div class="form-card">
+        <div class="form-section-title">Attendance audit</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Shows sessions saved with no attendance recorded. Those count every player as present, which inflates attendance. Fix them in the Edit tab.</div>
+        <div id="tr-audit-output"></div>
       </div>
       <div class="form-card">
         <div class="form-section-title">Missing sessions</div>
