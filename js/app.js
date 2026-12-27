@@ -912,6 +912,15 @@ window.renderIDP = function() {
   const p = allPlayers[pid];
   if (!p) { output.innerHTML = '<div class="empty-state">Player not found.</div>'; return; }
 
+  output.innerHTML = buildIDPHTML(pid, termNo, {});
+};
+
+// Builds one player's full IDP. opts.print leaves out buttons, the note editor and the coach chart.
+function buildIDPHTML(pid, termNo, opts) {
+  opts = opts || {};
+  const p = allPlayers[pid];
+  const coachView = !opts.print && idpCoachView;
+
   const termLabel = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)', 'all': 'All terms (season to date)' }[termNo];
   const termRange = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
 
@@ -1038,7 +1047,7 @@ window.renderIDP = function() {
   const year = new Date().getFullYear();
   const hasData = trainSessions.length > 0 || matchSessions.length > 0 || monthlyReports.length > 0 || goals.length > 0;
 
-  output.innerHTML = `
+  return `
     <div class="idp-doc">
       <div class="idp-header-band">
         <div style="display:flex;align-items:flex-start;gap:14px;margin-bottom:12px;">
@@ -1130,7 +1139,7 @@ window.renderIDP = function() {
           ${attendStats.total < attendStats.saved ? `<div style="font-size:12px;color:var(--text3);margin-top:8px;">Based on ${attendStats.total} of ${attendStats.saved} sessions. Earlier sessions have no attendance record.</div>` : ''}
         </div>` : ''}
 
-        ${/* SEASON PROGRESSION CHART - coach view only */ !idpCoachView ? '' : `
+        ${/* SEASON PROGRESSION CHART - coach view only */ !coachView ? '' : `
         <div class="idp-section">
           <div class="idp-section-title">Season progression</div>
           <div style="font-size:12px;color:var(--text3);margin-bottom:1rem;">Weekly averages across the season. Each point is the average of all sessions in that week. Training metrics are solid lines, match metrics are dashed.</div>
@@ -1483,11 +1492,11 @@ window.renderIDP = function() {
 
       </div>
 
-      <div class="idp-actions">
+      ${opts.print ? '' : `      <div class="idp-actions">
         <button class="btn-primary" onclick="window.open('idp-generator.html')">Open IDP Generator</button>
         <button class="btn-secondary" onclick="emailIDPPrompt('${pid}')">Generate email</button>
-        <button class="btn-secondary" onclick="toggleIDPCoachView()">${idpCoachView ? 'Hide' : 'Show'} season chart (coach view)</button>
-      </div>
+        <button class="btn-secondary" onclick="toggleIDPCoachView()">${coachView ? 'Hide' : 'Show'} season chart (coach view)</button>
+      </div>`}
 
       ${(() => {
         const season = year + '/' + (year+1);
@@ -1538,14 +1547,14 @@ window.renderIDP = function() {
         <span>Confidential</span>
       </div>
     </div>
-    <div class="form-card idp-note-editor" style="margin-top:14px;">
+    ${opts.print ? '' : `    <div class="form-card idp-note-editor" style="margin-top:14px;">
       <div class="form-section-title">Coach note for ${p.fname}</div>
       <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Shows under Strengths and focus areas on the IDP. It stays until you change it.</div>
       <textarea id="idp-note-input" rows="4" style="width:100%;" placeholder="Add context for the player and parents, for example why a focus area matters and one thing to work on.">${sfEsc(p.idpNote || '')}</textarea>
       <div class="btn-row" style="margin-top:8px;">
         <button class="btn-primary" onclick="saveIDPNote('${pid}')">Save note</button>
       </div>
-    </div>
+    </div>`}
   `;
 };
 
@@ -3248,9 +3257,9 @@ window.generateBulkIDPs = function() {
 
   if (!groupPlayers.length) { setStatus('bulk-status', 'No players in this group.', false); return; }
 
-  const termLabels = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)' };
+  const termLabels = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)', 'all': 'All terms (season to date)' };
   const termLabel  = termLabels[termNo];
-  const termRange  = getTermRange(parseInt(termNo));
+  const termRange  = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
   const year       = new Date().getFullYear();
 
   const list = document.getElementById('bulk-idp-list');
@@ -3307,6 +3316,39 @@ window.printBulkIDPs = function() {
   setTimeout(() => window.print(), 300);
 };
 
+// Prints the full IDP for every player in the chosen age group, one per page.
+// In the print dialog choose Save as PDF to get one PDF for the group.
+window.printFullIDPs = function() {
+  const group  = document.getElementById('bulk-group').value;
+  const termNo = document.getElementById('bulk-term').value;
+  if (!group) { setStatus('bulk-status', 'Select an age group.', false); return; }
+  const players = Object.entries(allPlayers)
+    .filter(([id, p]) => p.group === group)
+    .sort((a, b) => a[1].lname.localeCompare(b[1].lname));
+  if (!players.length) { setStatus('bulk-status', 'No players in this group.', false); return; }
+
+  const area = document.getElementById('bulk-full-print');
+  area.innerHTML = players.map(([pid]) =>
+    `<div class="bulk-full-idp">${buildIDPHTML(pid, termNo, { print: true })}</div>`
+  ).join('');
+
+  // Print on the light theme whatever the screen is using
+  const prevTheme = document.documentElement.getAttribute('data-theme');
+  document.documentElement.setAttribute('data-theme', 'light');
+  document.body.classList.add('print-full-idps');
+  setStatus('bulk-status', `Opening print dialog for ${players.length} IDPs. Choose Save as PDF to keep a copy.`, true);
+
+  const done = () => {
+    window.removeEventListener('afterprint', done);
+    document.body.classList.remove('print-full-idps');
+    if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
+    else document.documentElement.removeAttribute('data-theme');
+    area.innerHTML = '';
+  };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 400);
+};
+
 window.printSingleBulkIDP = function(pid) {
   openIDPForPlayer(pid);
   setTimeout(() => window.print(), 800);
@@ -3315,7 +3357,7 @@ window.printSingleBulkIDP = function(pid) {
 window.emailBulkIDP = function(pid, termNo, termLabel) {
   const p = allPlayers[pid];
   if (!p) return;
-  const termRange    = getTermRange(parseInt(termNo));
+  const termRange    = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
   const trainSessions = Object.values(allTraining).filter(t => t.entries?.[pid] && inTermRange(t.date, termRange));
   const matchSessions = Object.values(allMatches).filter(m => m.entries?.[pid] && inTermRange(m.date, termRange));
   const trainPerfAvg  = calcAvg(trainSessions.map(t => t.entries[pid].performance));

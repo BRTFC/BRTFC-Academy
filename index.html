@@ -479,7 +479,7 @@
       <div id="admin-bulkidp" class="admin-panel hidden">
         <div class="form-card">
           <div class="form-section-title">Send and print all IDPs</div>
-          <p class="help-text">Select an age group and term to generate IDPs for all players in that group. You can then print all or send emails individually.</p>
+          <p class="help-text">Select an age group and term. Print full IDPs gives one full IDP per page for every player in the group. In the print dialog choose Save as PDF for one PDF per age group. Summary cards and emails keeps the short cards and the email buttons.</p>
           <div class="form-row">
             <div class="form-group">
               <label>Age group</label>
@@ -494,12 +494,14 @@
                 <option value="1">Term 1 (Aug-Oct)</option>
                 <option value="2">Term 2 (Nov-Jan)</option>
                 <option value="3">Term 3 (Feb-Apr)</option>
+                <option value="all">All terms (season to date)</option>
               </select>
             </div>
           </div>
           <div class="btn-row">
-            <button class="btn-primary" onclick="generateBulkIDPs()">Generate all IDPs</button>
-            <button class="btn-secondary" onclick="printBulkIDPs()">Print all</button>
+            <button class="btn-primary" onclick="printFullIDPs()">Print full IDPs (PDF)</button>
+            <button class="btn-secondary" onclick="generateBulkIDPs()">Summary cards and emails</button>
+            <button class="btn-secondary" onclick="printBulkIDPs()">Print summary cards</button>
           </div>
           <div id="bulk-status" class="status-msg"></div>
         </div>
@@ -887,6 +889,8 @@
     <div id="modal-player-content"></div>
   </div>
 </div>
+
+<div id="bulk-full-print"></div>
 
 <div id="toast" class="toast hidden"></div>
 
