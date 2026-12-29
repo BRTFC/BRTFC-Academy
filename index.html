@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BRTFC Academy</title>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/idp-plan.css">
 </head>
 <body>
 
@@ -280,6 +281,7 @@
           <option value="all">All terms (season to date)</option>
         </select>
       </div>
+      <div class="btn-row"><button class="btn-secondary" onclick="openGroupPlans('idp-group')">Print IDPs for the whole group</button></div>
       <div id="idp-output"></div>
     </div>
 
@@ -479,7 +481,7 @@
       <div id="admin-bulkidp" class="admin-panel hidden">
         <div class="form-card">
           <div class="form-section-title">Send and print all IDPs</div>
-          <p class="help-text">Select an age group and term. Print full IDPs gives one full IDP per page for every player in the group. In the print dialog choose Save as PDF for one PDF per age group. Summary cards and emails keeps the short cards and the email buttons.</p>
+          <p class="help-text">Print IDPs opens a preview of one A4 sheet, two sides, for every player in the age group. The term only affects summary cards and emails.</p>
           <div class="form-row">
             <div class="form-group">
               <label>Age group</label>
@@ -499,7 +501,7 @@
             </div>
           </div>
           <div class="btn-row">
-            <button class="btn-primary" onclick="printFullIDPs()">Print full IDPs (PDF)</button>
+            <button class="btn-primary" onclick="openGroupPlans('bulk-group')">Print IDPs</button>
             <button class="btn-secondary" onclick="generateBulkIDPs()">Summary cards and emails</button>
             <button class="btn-secondary" onclick="printBulkIDPs()">Print summary cards</button>
           </div>
@@ -890,7 +892,18 @@
   </div>
 </div>
 
-<div id="bulk-full-print"></div>
+<!-- Printed IDP preview -->
+<div id="plan-preview">
+  <div class="plan-bar">
+    <button class="btn-primary" onclick="window.print()">Print</button>
+    <button class="btn-secondary" onclick="closePlans()">Close</button>
+    <strong id="plan-count"></strong>
+    <label>Next review <input type="text" id="plan-next" placeholder="e.g. April" onchange="renderPlans()"></label>
+    <label><input type="checkbox" id="plan-scores" onchange="renderPlans()"> Include scores</label>
+    <span id="plan-warn" class="plan-warn"></span>
+  </div>
+  <div id="plan-pages"></div>
+</div>
 
 <div id="toast" class="toast hidden"></div>
 

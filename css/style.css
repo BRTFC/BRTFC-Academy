@@ -1109,14 +1109,7 @@ textarea { min-height: 88px; resize: vertical; }
 .es-btn.es-on.es-absent { background: #C0272D; border-color: #C0272D; color: #fff; }
 .es-btn.es-on.es-notselected { background: #6b6b6b; border-color: #6b6b6b; color: #fff; }
 
-/* ── PRINT ALL FULL IDPs ─────────────────────── */
-#bulk-full-print { display: none; }
+/* ── PAGE SETUP FOR PRINTING ─────────────────── */
 @media print {
   @page { size: A4; margin: 10mm; }
-  body.print-full-idps > *:not(#bulk-full-print) { display: none !important; }
-  body.print-full-idps #bulk-full-print { display: block !important; }
-  .bulk-full-idp { break-after: page; page-break-after: always; }
-  .bulk-full-idp:last-child { break-after: auto; page-break-after: auto; }
-  .bulk-full-idp .idp-section { break-inside: avoid; page-break-inside: avoid; }
-  body.print-full-idps { background: #fff; }
 }

@@ -1,6 +1,7 @@
 import { db, auth, ref, set, get, push, update, remove, onValue, child,
          signInWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged }
   from './firebase.js';
+import { planHTML, fitSheets } from './idp-plan.js';
 
 // ── STATE ────────────────────────────────────────────────────────
 let currentCoach = null;
@@ -1493,13 +1494,14 @@ function buildIDPHTML(pid, termNo, opts) {
       </div>
 
       ${opts.print ? '' : `      <div class="idp-actions">
-        <button class="btn-primary" onclick="window.open('idp-generator.html')">Open IDP Generator</button>
+        <button class="btn-primary" onclick="openPlans(['${pid}'])">Print IDP</button>
         <button class="btn-secondary" onclick="emailIDPPrompt('${pid}')">Generate email</button>
         <button class="btn-secondary" onclick="toggleIDPCoachView()">${coachView ? 'Hide' : 'Show'} season chart (coach view)</button>
       </div>`}
 
       ${(() => {
-        const season = year + '/' + (year+1);
+        const start = new Date().getMonth() >= 6 ? year : year - 1; // a season runs July to June
+        const season = start + '/' + (start + 1);
         const fKey = `${pid}_${season.replace('/','_')}`;
         const fd = allFitness[fKey];
         if (!fd) return '';
@@ -3316,42 +3318,89 @@ window.printBulkIDPs = function() {
   setTimeout(() => window.print(), 300);
 };
 
-// Prints the full IDP for every player in the chosen age group, one per page.
-// In the print dialog choose Save as PDF to get one PDF for the group.
-window.printFullIDPs = function() {
-  const group  = document.getElementById('bulk-group').value;
-  const termNo = document.getElementById('bulk-term').value;
-  if (!group) { setStatus('bulk-status', 'Select an age group.', false); return; }
-  const players = Object.entries(allPlayers)
-    .filter(([id, p]) => p.group === group)
-    .sort((a, b) => a[1].lname.localeCompare(b[1].lname));
-  if (!players.length) { setStatus('bulk-status', 'No players in this group.', false); return; }
+// ── PRINTED IDP ──────────────────────────────────────────────────
+// Opens a preview of the two sided IDP, then prints it. Reads data only, saves nothing.
+// The preview stays open until the coach closes it, because phones report printing as finished too early.
+let planPids = [];
+let planFocus = {};
 
-  const area = document.getElementById('bulk-full-print');
-  area.innerHTML = players.map(([pid]) =>
-    `<div class="bulk-full-idp">${buildIDPHTML(pid, termNo, { print: true })}</div>`
-  ).join('');
-
-  // Print on the light theme whatever the screen is using
-  const prevTheme = document.documentElement.getAttribute('data-theme');
-  document.documentElement.setAttribute('data-theme', 'light');
-  document.body.classList.add('print-full-idps');
-  setStatus('bulk-status', `Opening print dialog for ${players.length} IDPs. Choose Save as PDF to keep a copy.`, true);
-
-  const done = () => {
-    window.removeEventListener('afterprint', done);
-    document.body.classList.remove('print-full-idps');
-    if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
-    else document.documentElement.removeAttribute('data-theme');
-    area.innerHTML = '';
+function planData(pid, opts) {
+  const p = allPlayers[pid];
+  const sf = buildStrengthsFocus(pid) || { rows: [], strengths: [], focus: [] };
+  const half = (row, range) => {
+    const src = Object.values(SF_METRICS.find(m => m.key === row.key).src === 't' ? allTraining : allMatches)
+      .filter(s => s.date && s.entries && inTermRange(s.date, range));
+    const pts = sfPoints(src, pid, row.key);
+    return pts.length ? sfMean(pts) : null;
   };
-  window.addEventListener('afterprint', done);
-  setTimeout(() => window.print(), 400);
+  const t1 = getTermRange(1);
+  const nov = { start: getTermRange(2).start, end: '9999-12-31' };
+  const reports = Object.values(allMonthly).filter(r => r.pid === pid)
+    .sort((a, b) => (halfTerms[b.month]?.start || b.month || '').localeCompare(halfTerms[a.month]?.start || a.month || ''));
+  const names = { technical: 'On the ball', tactical: 'Game understanding', behaviours: 'Compete and commit', physical: 'Physical', nonNegotiables: 'Our standards' };
+  return {
+    name: `${p.fname} ${p.lname}`, group: p.group, pos: p.pos,
+    labels: Object.fromEntries(SF_METRICS.map(m => [m.key, m.label])),
+    strengths: sf.strengths.map(r => r.key),
+    focus: planFocus[pid] || (planFocus[pid] = sf.focus.map(r => r.key)),
+    rows: sf.rows.map(r => ({ ...r, first: half(r, t1), second: half(r, nov) })),
+    comments: Object.keys(names).map(k => ({ label: names[k], text: (reports[0]?.[k]?.comments || '').trim() })).filter(c => c.text),
+    note: (p.idpNote || '').trim(),
+    when: new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
+    next: opts.next, showScores: opts.showScores
+  };
+}
+
+window.renderPlans = function() {
+  const pages = document.getElementById('plan-pages');
+  const opts = {
+    next: document.getElementById('plan-next').value.trim(),
+    showScores: document.getElementById('plan-scores').checked
+  };
+  pages.style.zoom = 1;
+  pages.innerHTML = planPids.map(pid => {
+    const d = planData(pid, opts);
+    const pick = d.pos === 'GK' ? '' : `<div class="plan-pick">${[0, 1].map(i => `<label>Focus ${i + 1}
+      <select onchange="setPlanFocus('${pid}',${i},this.value)"><option value="">Write by hand</option>
+      ${SF_METRICS.map(m => `<option value="${m.key}"${d.focus[i] === m.key ? ' selected' : ''}>${m.label}</option>`).join('')}</select></label>`).join('')}</div>`;
+    return `<div class="plan-player">${pick}${planHTML(d)}</div>`;
+  }).join('');
+  const fits = fitSheets(pages);
+  document.getElementById('plan-warn').textContent = fits ? ''
+    : 'A page with a red edge is too long to print. Shorten that player\'s coach note or review comments.';
+  pages.style.zoom = Math.min(1, window.innerWidth / 800);
+};
+
+window.setPlanFocus = function(pid, i, key) {
+  const top = document.getElementById('plan-pages').scrollTop;
+  planFocus[pid][i] = key;
+  renderPlans();
+  document.getElementById('plan-pages').scrollTop = top;
+};
+
+window.openPlans = function(pids) {
+  planPids = pids.filter(pid => allPlayers[pid]);
+  if (!planPids.length) { toast('Select a player or age group first.'); return; }
+  planFocus = {};
+  document.getElementById('plan-count').textContent = planPids.length === 1 ? '1 player' : `${planPids.length} players`;
+  document.body.classList.add('plan-open');
+  renderPlans();
+};
+
+window.openGroupPlans = function(selectId) {
+  const group = document.getElementById(selectId).value;
+  if (!group) { toast('Select an age group first.'); return; }
+  openPlans(Object.entries(allPlayers).filter(([, p]) => p.group === group)
+    .sort((a, b) => a[1].lname.localeCompare(b[1].lname)).map(([pid]) => pid));
+};
+
+window.closePlans = function() {
+  document.body.classList.remove('plan-open');
+  document.getElementById('plan-pages').innerHTML = '';
 };
 
 window.printSingleBulkIDP = function(pid) {
-  openIDPForPlayer(pid);
-  setTimeout(() => window.print(), 800);
+  openPlans([pid]);
 };
 
 window.emailBulkIDP = function(pid, termNo, termLabel) {

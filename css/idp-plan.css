@@ -1,0 +1,68 @@
+/* Printed IDP: preview on screen, one A4 sheet per player on paper */
+#plan-preview { display: none; }
+body.plan-open { overflow: hidden; }
+body.plan-open #plan-preview { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 2000; background: #dfe5e0; color: #1b1f1c; }
+.plan-bar { background: #fff; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; border-bottom: 1px solid #c9d1ca; font-size: 14px; }
+.plan-bar input[type=text] { width: 150px; min-height: 40px; padding: 6px 10px; border: 1px solid #9aa39c; border-radius: 8px; background: #fff; color: #1b1f1c; font: inherit; font-size: 16px; }
+.plan-bar label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.plan-bar input[type=checkbox] { width: 22px; height: 22px; }
+.plan-warn { flex-basis: 100%; color: #A32020; font-weight: 600; }
+.plan-warn:empty { display: none; }
+#plan-pages { overflow: auto; flex: 1; padding: 16px 0 60px; }
+.plan-pick { width: 190mm; color: #1b1f1c; margin: 0 auto 11mm; display: flex; gap: 24px; align-items: center; font-size: 22px; }
+.plan-pick label { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin: 0; }
+.plan-pick select { width: auto; min-height: 40px; font: inherit; background: #fff; color: #1b1f1c; border: 1px solid #9aa39c; border-radius: 8px; padding: 6px 10px; }
+
+.plan-sheet { width: 190mm; height: 270mm; position: relative; overflow: hidden; background: #fff; color: #1b1f1c; font: 10.5pt/1.4 Inter, Arial, sans-serif; margin: 0 auto 16px; outline: 8mm solid #fff; margin-bottom: 20mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.plan-sheet.plan-over { outline-color: #A32020; }
+.plan-sheet * { box-sizing: border-box; margin: 0; }
+.plan-sheet header { display: flex; align-items: center; gap: 5mm; border-bottom: 1mm solid #12401d; padding-bottom: 3mm; }
+.plan-sheet header img { height: 17mm; }
+.plan-sheet header b { display: block; font-size: 20pt; line-height: 1.1; }
+.plan-sheet header span { display: block; color: #4a524c; font-weight: 400; font-size: 10pt; }
+.plan-sheet header .r { margin-left: auto; text-align: right; font-weight: 700; color: #12401d; font-size: 12pt; flex-shrink: 0; }
+.plan-sheet h2 { font-size: 1.18em; color: #12401d; margin: 4.5mm 0 2mm; }
+.plan-sheet .two { display: grid; grid-template-columns: 1fr 1fr; gap: 3.5mm; }
+.plan-sheet .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4mm; }
+.plan-sheet .wide { grid-column: 1 / -1; }
+.plan-sheet .tint { background: #eef5ef; border-radius: 2mm; padding: 2.5mm 3.5mm; overflow-wrap: anywhere; }
+.plan-sheet .tint b { display: block; }
+.plan-sheet .note { margin-bottom: 3mm; white-space: pre-wrap; }
+.plan-sheet .focus { border: .4mm solid #9db5a2; border-radius: 2mm; padding: 3.5mm; display: flex; flex-direction: column; }
+.plan-sheet .focus h3 { font-size: 1.25em; line-height: 1.2; display: flex; gap: 2.5mm; align-items: center; margin-bottom: 2mm; }
+.plan-sheet .focus i { font-style: normal; background: #12401d; color: #fff; border-radius: 50%; width: 7mm; height: 7mm; font-size: 11pt; display: grid; place-items: center; flex: none; }
+.plan-sheet .focus p { margin-bottom: 2mm; }
+.plan-sheet .focus p b, .plan-sheet .goal b { display: block; font-size: .86em; color: #12401d; }
+.plan-sheet .goal { background: #fbf5e3; border-radius: 1.5mm; padding: 2mm 3mm 3mm; margin-top: auto; }
+.plan-sheet .gk .focus { padding: 2.5mm 3.5mm; }
+.plan-sheet .gk ~ h2 { margin-top: 3mm; }
+.plan-sheet u { display: block; text-decoration: none; border-bottom: .3mm solid #9aa39c; height: 7.2mm; }
+.plan-sheet u.t { flex: 1; }
+.plan-sheet .gk u, .plan-sheet .gk ~ .write u { height: 6.4mm; }
+.plan-sheet .write { display: grid; gap: 2.5mm; font-weight: 600; }
+.plan-sheet .write > u { height: 6mm; }
+.plan-sheet .sign { display: grid; grid-template-columns: 1fr 1fr 1fr .7fr; gap: 5mm; padding-top: 12mm; }
+.plan-sheet .sign div { border-top: .3mm solid #1b1f1c; padding-top: 1mm; font-size: 9pt; }
+.plan-sheet footer { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-between; font-size: 8pt; color: #5b645d; }
+.plan-sheet .role { border-top: .8mm solid #12401d; padding-top: 2mm; }
+.plan-sheet .role ul { padding-left: 4.5mm; margin-top: 1mm; }
+.plan-sheet .role li { margin-bottom: 1mm; }
+.plan-sheet .check { display: flex; gap: 8mm; }
+.plan-sheet table { width: 100%; border-collapse: collapse; }
+.plan-sheet td, .plan-sheet th { text-align: left; padding: 1.3mm 2mm 1.3mm 0; border-bottom: .2mm solid #d5dbd6; }
+.plan-sheet th { font-size: 9pt; color: #4a524c; }
+.plan-sheet td.bar { width: 42mm; padding-right: 6mm; }
+.plan-sheet .bar div { position: relative; height: 3mm; background: #e8ebe8; border-radius: 2mm; }
+.plan-sheet .bar s { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2mm; }
+.plan-sheet .bar em { position: absolute; top: -1mm; bottom: -1mm; width: .7mm; background: #1b1f1c; }
+.plan-sheet .key { font-size: 8.5pt; color: #4a524c; margin-top: 1.5mm; }
+
+@media print {
+  body.plan-open { overflow: visible; background: #fff; }
+  body.plan-open > *:not(#plan-preview) { display: none !important; }
+  body.plan-open #plan-preview { display: block; position: static; background: #fff; }
+  .plan-bar, .plan-pick { display: none !important; }
+  #plan-pages { overflow: visible; padding: 0; zoom: 1 !important; }
+  .plan-sheet { margin: 0; outline: none; break-after: page; page-break-after: always; break-inside: avoid; }
+  .plan-player:last-child .plan-sheet:last-child { break-after: auto; page-break-after: auto; }
+}
