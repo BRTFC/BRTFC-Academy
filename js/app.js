@@ -1,7 +1,7 @@
 import { db, auth, ref, set, get, push, update, remove, onValue, child,
          signInWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged }
   from './firebase.js';
-import { planHTML, fitSheets, strengthOptions } from './idp-plan.js';
+import { planHTML, fitSheets, strengthOptions, focusOptions } from './idp-plan.js';
 
 // ── STATE ────────────────────────────────────────────────────────
 let currentCoach = null;
@@ -3344,7 +3344,8 @@ function planData(pid, opts) {
     name: `${p.fname} ${p.lname}`, group: p.group, pos: p.pos,
     strengths: sf.strengths.map(r => r.key),
     picked: planStrengths[pid] || (planStrengths[pid] = [0, 1].map(i => p.idpStrengths?.[i] || '')),
-    focus: planFocus[pid] || (planFocus[pid] = [0, 1].map(i => p.idpFocus ? p.idpFocus[i] || '' : sf.focus[i]?.key || '')),
+    focus: planFocus[pid] || (planFocus[pid] = [0, 1].map(i => p.idpFocus?.[i] || '')),
+    autoFocus: sf.focus.map(r => r.key),
     rows: sf.rows.map(r => ({ ...r, first: half(r, t1), second: half(r, nov) })),
     comments: Object.keys(names).map(k => ({ label: names[k], text: (reports[0]?.[k]?.comments || '').trim() })).filter(c => c.text),
     note: (p.idpNote || '').trim(),
@@ -3367,7 +3368,7 @@ window.renderPlans = function() {
       ${list.map(([v, t]) => `<option value="${v}"${value === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
     const pick = `<div class="plan-pick">
       ${[0, 1].map(i => select('Strength', 'setPlanStrength', i, 'From scores', strengthOptions(d.pos).map(o => [o[0], o[0]]), d.picked[i])).join('')}
-      ${d.pos === 'GK' ? '' : [0, 1].map(i => select('Focus', 'setPlanFocus', i, 'Write by hand', SF_METRICS.map(m => [m.key, m.label]), d.focus[i])).join('')}</div>`;
+      ${d.pos === 'GK' ? '' : [0, 1].map(i => select('Focus', 'setPlanFocus', i, 'From scores', [['blank', 'Write by hand'], ...focusOptions(d.pos).map(o => [o[0], o[0]])], d.focus[i])).join('')}</div>`;
     return `<div class="plan-player">${pick}${planHTML(d)}</div>`;
   }).join('');
   const fits = fitSheets(pages);

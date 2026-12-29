@@ -145,6 +145,63 @@ const STRENGTHS_ALL = [
 ];
 export const strengthOptions = pos => [...(STRENGTHS[ROLE_OF[pos]] || []), ...STRENGTHS_ALL];
 
+// Specific focus areas a coach can pick, by role: title, what good looks like, what to do every session.
+// Keepers are not listed because they always get the four goalkeeper areas.
+const FOCUS = {
+  CB: [
+    ['Win the first contact', 'You move early and attack the ball at its highest point.', 'Take one step towards every ball in the air before it drops.'],
+    ['React to second balls', 'You move as the first header is won. You get to the loose ball first.', 'After every duel near you, take three fast steps to the next ball.'],
+    ['Play forward first', 'You look forward before you look sideways. You pass into midfield when it is on.', 'Take one look forward before every pass to you.'],
+    ['Stay calm when pressed', 'You take a good first touch away from the presser and find a teammate.', 'Know your next pass before the ball comes.'],
+    ['Step up and intercept', 'You read the pass and get there before the striker.', 'Try to win one ball in front of your striker in every game practice.'],
+    ['Organise the line', 'The back line moves together because you tell it when.', 'Call "up", "hold" or "drop" each time the ball moves.'],
+    ['Defend the space behind', 'You turn early and get goal side before the ball is played over you.', 'Stand side on whenever their passer has time on the ball.'],
+    ['Drive into midfield', 'You carry the ball forward until an opponent has to come to you.', 'When you have space in front, take three touches forward before you pass.']],
+  FB: [
+    ['Win your 1v1 duels', 'You slow the winger down, stay on your feet and pick your moment.', 'Get within arm\'s length, stand side on, and wait for the bad touch.'],
+    ['Track the runner', 'You see the ball and your winger. You do not lose the run behind you.', 'Look over your shoulder every few seconds when the ball is on the far side.'],
+    ['Time your overlap', 'You run when your winger is ready to pass, at full speed.', 'Make one overlap or underlap each time your winger faces their full back.'],
+    ['Better crosses and cutbacks', 'You look up before you cross and pick out a teammate.', 'Look up once before every delivery.'],
+    ['Recover goal side', 'You sprint the moment we lose the ball and get between it and our goal.', 'Win the first three steps every time we lose it.'],
+    ['Know when to stay', 'You check who is covering before you go forward.', 'Check your centre back before every forward run.'],
+    ['Give a safe pass', 'You are open for the ball carrier before they need you.', 'Move into a new position after every pass you make.'],
+    ['Defend the back post', 'You tuck in when the cross comes from the far side, and you win the header.', 'Touch your player, then find the ball, on every far side cross.']],
+  W: [
+    ['Attack your full back 1v1', 'You run at them with speed and change direction close to them.', 'Take on your defender each time you are 1v1 in the final third.'],
+    ['Keep the ball close', 'You use small touches so the ball stays within one step.', 'Use both feet in every dribbling practice.'],
+    ['Improve your final ball', 'You look up and pick the pass, cross or shot that suits the picture.', 'Look up once before you enter the box.'],
+    ['Come inside or go wide', 'You read your defender\'s feet and attack the side they leave open.', 'Try one of each in every game practice.'],
+    ['Run in behind', 'You start your run as we win the ball, before the pass is ready.', 'Make a run behind each time a midfielder looks up.'],
+    ['Lead the press', 'You close their full back at speed and block the pass inside.', 'Sprint the first five steps each time their full back receives.'],
+    ['Track back', 'You get goal side of their full back and help yours.', 'Get back past the halfway line before their next pass.'],
+    ['Hold the width', 'You stay near the touchline until the ball is ready to come to you.', 'Start each attack with your heels near the line.']],
+  CM: [
+    ['Scan before you receive', 'You know what is behind you before the ball arrives.', 'Take two looks over your shoulder before every pass to you.'],
+    ['Receive on the half turn', 'You open your body and play forward on your second touch.', 'Set your body side on before the ball leaves your teammate.'],
+    ['Play through the lines', 'You pass past opponents to a teammate who can attack.', 'Look for the furthest safe pass first.'],
+    ['Control the tempo', 'You know when to speed up and when to keep the ball.', 'Tell yourself "go" or "keep" before each touch.'],
+    ['Keep the ball in tight areas', 'You protect it with your body and find a way out.', 'Take your first touch away from the nearest opponent.'],
+    ['Press to a plan', 'You block the pass behind you, then press the ball.', 'Look behind you once before you press.'],
+    ['Win second balls', 'You read where the ball will drop and get there first.', 'Move towards the drop as soon as two players jump.'],
+    ['Arrive late in the box', 'You time your run to meet the cutback.', 'Join one attack in the box in every game practice.']],
+  CF: [
+    ['Hold the ball up', 'You feel the defender, protect the ball and bring others in.', 'Get your body between ball and defender before your first touch.'],
+    ['Link the play', 'You set the ball to a teammate who faces forward, then move.', 'Pass and spin after every ball into your feet.'],
+    ['Time your run in behind', 'You stay onside and go as the passer looks up.', 'Go away from the ball first, then sprint behind.'],
+    ['Finish under pressure', 'You pick your spot early and hit the target.', 'Look at the keeper once before every shot.'],
+    ['Lead the press', 'You wait for the trigger, then go at full speed. The team follows.', 'Call "press" each time you go.'],
+    ['Block the pass to their keeper', 'You curve your run so they can only play one way.', 'Run on a curve every time you close a centre back.'],
+    ['Attack the box', 'You get across your defender to meet the cross.', 'Make a near post or far post run on every cross.'],
+    ['Drop or stay high', 'You read the space and choose. You do not stand in between.', 'Look for the space before each of our attacks.']]
+};
+const FOCUS_ALL = [
+  ['Talk earlier', FOCUS_TEXT.communication.good, FOCUS_TEXT.communication.action],
+  ['React to mistakes', 'You recover and win your next action. Your head stays up.', 'After every mistake, react within three seconds.'],
+  ['Train at match speed', FOCUS_TEXT.attitude.good, FOCUS_TEXT.attitude.action],
+  ['Sprint, recover, go again', FOCUS_TEXT.physical.good, FOCUS_TEXT.physical.action]
+];
+export const focusOptions = pos => [...(FOCUS[ROLE_OF[pos]] || []), ...FOCUS_ALL];
+
 const lines = n => '<u></u>'.repeat(n);
 // Colour follows the printed figure, so two scores of 3.5 always match.
 const colour = v => +v.toFixed(1) < 2.5 ? '#C45A00' : +v.toFixed(1) <= 3.5 ? '#2A8C3F' : '#A57F12';
@@ -158,7 +215,7 @@ function scoreTable(rows) {
     </table><p class="key">Scores are out of 5. Orange is below 2.5, green is 2.5 to 3.5, gold is above 3.5. The dark line shows the group average.</p>`;
 }
 
-// d: { name, group, pos, strengths[], picked[], focus[], rows[], comments[{label,text}], note, when, next, showScores }
+// d: { name, group, pos, strengths[], picked[], focus[], autoFocus[], rows[], comments[{label,text}], note, when, next, showScores }
 export function planHTML(d) {
   const role = ROLES[ROLE_OF[d.pos]] || null;
   const keeper = d.pos === 'GK';
@@ -184,7 +241,9 @@ export function planHTML(d) {
   const focus = keeper
     ? KEEPER_AREAS.map((a, i) => `<div class="focus"><h3><i>${i + 1}</i>${a[0]}</h3><p><b>What good looks like</b>${a[1]}</p>${goal(2)}</div>`).join('')
     : [0, 1].map(i => {
-        const t = FOCUS_TEXT[d.focus[i]];
+        const pick = focusOptions(d.pos).find(o => o[0] === d.focus[i]);
+        const t = pick ? { title: pick[0], good: pick[1], action: pick[2] }
+          : d.focus[i] === 'blank' ? null : FOCUS_TEXT[d.autoFocus[i]];
         return t
           ? `<div class="focus"><h3><i>${i + 1}</i>${t.title}</h3><p><b>What good looks like</b>${t.good}</p><p><b>Do this every session</b>${t.action}</p>${goal(3)}</div>`
           : `<div class="focus"><h3><i>${i + 1}</i><u class="t"></u></h3><p><b>What good looks like</b>${lines(2)}</p><p><b>Do this every session</b>${lines(1)}</p>${goal(3)}</div>`;
