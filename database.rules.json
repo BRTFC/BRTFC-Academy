@@ -1,0 +1,88 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "access": {
+      ".read": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      "$key": {
+        ".read": "auth != null && auth.token.email != null && $key == auth.token.email.toLowerCase().replace('.', ',')"
+      }
+    },
+    "coaches": {
+      ".read": "auth != null && auth.token.email != null && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead')",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      "$id": {
+        ".read": "auth != null && auth.token.email != null && $id == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('coachId').val()"
+      }
+    },
+    "players": {
+      ".indexOn": [
+        "group"
+      ],
+      ".read": "auth != null && auth.token.email != null && ((root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead') || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && query.orderByChild == 'group' && query.equalTo == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))",
+      "$pid": {
+        ".write": "auth != null && auth.token.email != null && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || (data.exists() && newData.exists() && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead' || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && data.child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val() && newData.child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))))"
+      }
+    },
+    "training": {
+      ".indexOn": [
+        "group"
+      ],
+      ".read": "auth != null && auth.token.email != null && ((root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead') || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && query.orderByChild == 'group' && query.equalTo == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      "$key": {
+        ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead' && newData.exists()"
+      }
+    },
+    "matches": {
+      ".indexOn": [
+        "group"
+      ],
+      ".read": "auth != null && auth.token.email != null && ((root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead') || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && query.orderByChild == 'group' && query.equalTo == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      "$key": {
+        ".write": "auth != null && auth.token.email != null && newData.exists() && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead' || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && newData.child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val() && (!data.exists() || data.child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val())))"
+      }
+    },
+    "monthly": {
+      ".indexOn": [
+        "pid"
+      ],
+      ".read": "auth != null && auth.token.email != null && ((root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead') || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && query.orderByChild == 'pid' && query.equalTo != null && root.child('players').child(query.equalTo).child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      "$key": {
+        ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead' && newData.exists()"
+      }
+    },
+    "goals": {
+      ".indexOn": [
+        "pid"
+      ],
+      ".read": "auth != null && auth.token.email != null && ((root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead') || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && query.orderByChild == 'pid' && query.equalTo != null && root.child('players').child(query.equalTo).child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'",
+      "$key": {
+        ".write": "auth != null && auth.token.email != null && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead' || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && data.exists() && newData.exists() && data.child('pid').val() == newData.child('pid').val() && root.child('players').child(data.child('pid').val()).child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))"
+      }
+    },
+    "fitness": {
+      ".indexOn": [
+        "pid"
+      ],
+      ".read": "auth != null && auth.token.email != null && ((root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead') || (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'manager' && query.orderByChild == 'pid' && query.equalTo != null && root.child('players').child(query.equalTo).child('group').val() == root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('group').val()))",
+      ".write": "auth != null && auth.token.email != null && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead')"
+    },
+    "potential": {
+      ".read": "auth != null && auth.token.email != null && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead')",
+      ".write": "auth != null && auth.token.email != null && (root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin' || root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'phase_lead')"
+    },
+    "halfTerms": {
+      ".read": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'"
+    },
+    "termDates": {
+      ".read": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      ".write": "auth != null && auth.token.email != null && root.child('access').child(auth.token.email.toLowerCase().replace('.', ',')).child('level').val() == 'admin'"
+    }
+  }
+}

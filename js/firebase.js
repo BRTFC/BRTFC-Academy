@@ -1,6 +1,6 @@
 // Firebase configuration - BRTFC Academy
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, set, get, push, update, remove, onValue, child }
+import { getDatabase, ref, set, get, push, update, remove, onValue, child, query, orderByChild, equalTo }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import {
   getAuth,
@@ -25,5 +25,5 @@ const app  = initializeApp(firebaseConfig);
 const db   = getDatabase(app);
 const auth = getAuth(app);
 
-export { db, auth, ref, set, get, push, update, remove, onValue, child,
+export { db, auth, ref, set, get, push, update, remove, onValue, child, query, orderByChild, equalTo,
          signInWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged };

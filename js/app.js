@@ -1,4 +1,4 @@
-import { db, auth, ref, set, get, push, update, remove, onValue, child,
+import { db, auth, ref, set, get, push, update, remove, onValue, child, query, orderByChild, equalTo,
          signInWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged }
   from './firebase.js';
 import { planHTML, fitSheets, strengthOptions, focusOptions } from './idp-plan.js';
@@ -96,12 +96,21 @@ window.addEventListener('DOMContentLoaded', () => {
       // Only start listeners once — prevents duplicate onValue registrations
       if (!dataListening) {
         dataListening = true;
-        listenData();
+        const access = await readAccess(user.email);
+        const coach = access && await readOwnCoach(access);
+        if (coach) {
+          if (access.level === 'manager') listenAsManager(access.group);
+          else listenData();
+          openAppAs(coach);
+          return;
+        }
+        listenData();   // access list not set up yet: load the way the app always has
       }
       await resolveCoachFromEmail(user.email);
     } else {
       // Not signed in — show login screen
       dataListening = false;
+      if (appOpened) { location.reload(); return; }   // clears the last coach's data from this device
       currentCoach = null;
       document.getElementById('screen-app')?.classList.add('hidden');
       document.getElementById('screen-login')?.classList.remove('hidden');
@@ -128,15 +137,100 @@ function setTodayDates() {
   if (mo) mo.value = nowMonth;
 }
 
+// ── ACCESS LIST ──────────────────────────────────────────────────
+// The database rules cannot search the coaches list by email, so an admin's app keeps a copy they can
+// read directly: access/<email with commas for dots> = { level, group, coachId }.
+// The coaches list stays the only place anyone edits.
+const accessKey = email => email.toLowerCase().trim().replace(/\./g, ',');
+
+async function readAccess(email) {
+  try { return (await get(ref(db, `access/${accessKey(email)}`))).val(); } catch (e) { return null; }
+}
+async function readOwnCoach(access) {
+  try {
+    const c = (await get(ref(db, `coaches/${access.coachId}`))).val();
+    // The access list decides what loads, so the screens follow it too
+    return c && { ...c, id: access.coachId, admin: access.level === 'admin',
+      role_type: access.level === 'manager' ? 'manager' : 'phase_lead', ageGroup: access.group };
+  } catch (e) { return null; }
+}
+
+function wantedAccess() {
+  const list = {};
+  Object.entries(allCoaches).forEach(([id, c]) => {
+    const key = accessKey(c.email || '');
+    if (!key || /[#$\[\]\/]/.test(key) || list[key]) return;
+    list[key] = { level: coachLevel(c), group: coachLevel(c) === 'manager' ? c.ageGroup || '' : '', coachId: id };
+  });
+  return list;
+}
+
+let accessSync = Promise.resolve();
+function syncAccess() {
+  if (!isAdmin() || !allCoaches[currentCoach.id]) return;
+  accessSync = accessSync.then(async () => {
+    const el = document.getElementById('access-state');
+    try {
+      const have = (await get(ref(db, 'access'))).val() || {};
+      const want = wantedAccess();
+      const changes = {};
+      const same = (a, b) => a && a.level === b.level && (a.group || '') === b.group && a.coachId === b.coachId;
+      Object.keys(want).forEach(k => { if (!same(have[k], want[k])) changes[k] = want[k]; });
+      Object.keys(have).forEach(k => { if (!want[k]) changes[k] = null; });
+      if (Object.keys(changes).length) await update(ref(db, 'access'), changes);
+      const n = Object.keys(want).length, total = Object.keys(allCoaches).length;
+      const noGroup = Object.values(want).filter(a => a.level === 'manager' && !a.group).length;
+      if (el) el.textContent = `Access list saved for ${n} of ${total} coaches.`
+        + (n < total ? ' Coaches with a missing or repeated email are left out.' : '')
+        + (noGroup ? ` ${noGroup} manager${noGroup !== 1 ? 's have' : ' has'} no age group.` : '');
+    } catch (e) {
+      if (el) el.textContent = 'Access list not saved. Refresh the app and check again.';
+    }
+  });
+}
+
 // ── FIREBASE LISTENERS ───────────────────────────────────────────
+// A manager's app asks only for their own age group. The database refuses anything wider.
+function listenAsManager(group) {
+  const byGroup = (path, done) =>
+    onValue(query(ref(db, path), orderByChild('group'), equalTo(group)), s => done(s.val() || {}), () => done({}));
+  const store = { monthly: {}, goals: {}, fitness: {} };
+  const watched = new Set();
+  const merge = path => Object.assign({}, ...Object.values(store[path]));
+  const watchPlayer = pid => {
+    if (watched.has(pid)) return;
+    watched.add(pid);
+    Object.keys(store).forEach(path =>
+      onValue(query(ref(db, path), orderByChild('pid'), equalTo(pid)), s => {
+        store[path][pid] = s.val() || {};
+        if (path === 'monthly') allMonthly = merge(path);
+        if (path === 'goals')   allGoals   = merge(path);
+        if (path === 'fitness') allFitness = merge(path);
+      }, () => watched.delete(pid)));
+  };
+  byGroup('players', v => {
+    allPlayers = v;
+    renderPlayersView();
+    loadIDPPlayers();
+    Object.keys(v).forEach(watchPlayer);
+  });
+  byGroup('training', v => { allTraining = v; });
+  byGroup('matches',  v => { allMatches  = v; });
+  listenDates();
+}
+
 function listenData() {
   onValue(ref(db, 'players'),   s => { allPlayers  = s.val() || {}; renderPlayersView(); });
-  onValue(ref(db, 'coaches'),   s => { allCoaches  = s.val() || {}; renderCoachesList(); });
+  onValue(ref(db, 'coaches'),   s => { allCoaches  = s.val() || {}; renderCoachesList(); syncAccess(); });
   onValue(ref(db, 'training'),  s => { allTraining = s.val() || {}; });
   onValue(ref(db, 'matches'),   s => { allMatches  = s.val() || {}; });
   onValue(ref(db, 'monthly'),   s => { allMonthly  = s.val() || {}; });
   onValue(ref(db, 'goals'),     s => { allGoals    = s.val() || {}; });
   onValue(ref(db, 'fitness'),   s => { allFitness  = s.val() || {}; });
+  listenDates();
+}
+
+function listenDates() {
   onValue(ref(db, 'halfTerms'), s => { halfTerms = s.val() || {}; populateHalfTermSelects(); renderHalfTermFields(); });
   onValue(ref(db, 'termDates'), s => {
     if (s.val()) { termDates = s.val(); }
@@ -224,7 +318,13 @@ async function resolveCoachFromEmail(email) {
     return;
   }
 
-  currentCoach = { id: coach[0], ...coach[1] };
+  openAppAs({ id: coach[0], ...coach[1] });
+}
+
+let appOpened = false;
+function openAppAs(coach) {
+  currentCoach = coach;
+  appOpened = true;
   document.getElementById('login-error').textContent = '';
   const nameEl = document.getElementById('header-coach-name');
   if (nameEl) nameEl.textContent = currentCoach.name;
@@ -252,6 +352,7 @@ async function resolveCoachFromEmail(email) {
   document.getElementById('screen-login').classList.add('hidden');
   document.getElementById('screen-app').classList.remove('hidden');
 
+  syncAccess();
   renderPlayersView();
   if (isManager() && !isAdmin()) switchView('match', document.querySelector('[data-view="match"]'));
 }
@@ -273,7 +374,6 @@ function initTheme() {
 }
 
 window.doLogout = async function() {
-  currentCoach = null;
   await signOut(auth);
   // onAuthStateChanged handles the rest
 };
