@@ -1113,3 +1113,14 @@ textarea { min-height: 88px; resize: vertical; }
 @media print {
   @page { size: A4; margin: 10mm; }
 }
+
+/* Unrated scores and the clear button */
+.star-clear { border: 0; background: none; color: var(--text2); font: inherit; font-weight: 400; text-decoration: underline; padding: 8px 6px; margin-left: 4px; cursor: pointer; }
+
+/* Coach list: buttons drop below the name on a phone */
+.coach-actions { display: flex; gap: 6px; }
+@media (max-width: 600px) {
+  .coach-row { flex-wrap: wrap; }
+  .coach-row .data-row-info, .coach-actions { flex: 1 1 100%; }
+  .coach-actions button { flex: 1; padding: 10px 8px; font-size: 14px; }
+}

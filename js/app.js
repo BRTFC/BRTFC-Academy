@@ -40,7 +40,35 @@ function isPhaseLead()      { return coachRole() === 'phase_lead' || isAdmin(); 
 function isManager()        { return coachRole() === 'manager'; }
 function coachAgeGroup()    { return currentCoach?.ageGroup || ''; }
 
+// Which age groups this coach may look at. Admins and phase leads see everyone, managers only their own.
+function visibleGroups() {
+  if (isAdmin() || !isManager()) return PHASE_GROUPS.both;
+  return coachAgeGroup() ? [coachAgeGroup()] : [];
+}
+function canSeePlayer(pid) { return !!allPlayers[pid] && visibleGroups().includes(allPlayers[pid].group); }
+
+// Limits every "view" menu to the age groups this coach may see
+function applyGroupLimits() {
+  const groups = visibleGroups();
+  const limited = groups.length < PHASE_GROUPS.both.length;
+  ['idp-group', 'ins-group'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const first = id === 'ins-group' ? (limited ? '' : '<option value="all">All age groups</option>') : '<option value="">Select group...</option>';
+    sel.innerHTML = first + groups.map(g => `<option>${g}</option>`).join('');
+    if (limited && groups.length) sel.value = groups[0];
+  });
+  document.getElementById('players-group-filter').classList.toggle('hidden', limited);
+  document.getElementById('ins-cohort-card').classList.toggle('hidden', limited);
+  if (limited) window.loadIDPPlayers();
+}
+
+// Seasons run July to June, so January still belongs to the season that started last year
+function seasonStartYear(d = new Date()) { return d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; }
+function currentSeason() { const y = seasonStartYear(); return `${y}/${y + 1}`; }
+
 function coachPhaseGroups() {
+  if (isAdmin()) return PHASE_GROUPS.both;
   if (isManager()) {
     const ag = coachAgeGroup();
     return ag ? [ag] : [];
@@ -161,6 +189,19 @@ window.doPasswordReset = async function() {
   }
 };
 
+let potentialListening = false;
+
+// Open every term menu on the term we are in now
+function setCurrentTerm() {
+  const today = isoDate(new Date());
+  const term = [1, 2, 3].find(t => inTermRange(today, getTermRange(t)));
+  if (!term) return;
+  ['idp-term', 'ins-term', 'dash-term', 'bulk-term'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (sel) sel.value = String(term);
+  });
+}
+
 async function resolveCoachFromEmail(email) {
   // Wait for both coaches and players data to be available
   let attempts = 0;
@@ -199,14 +240,20 @@ async function resolveCoachFromEmail(email) {
     else btn.classList.add('hidden');
   });
 
+  applyGroupLimits();
+  setCurrentTerm();
+  // Potential is for phase leads and admins only
+  if (isPhaseLead() && !potentialListening) {
+    potentialListening = true;
+    onValue(ref(db, 'potential'), s => { allPotential = s.val() || {}; renderPotentialHistory(); },
+      () => { potentialListening = false; });
+  }
+
   document.getElementById('screen-login').classList.add('hidden');
   document.getElementById('screen-app').classList.remove('hidden');
 
-  if (isManager()) {
-    switchView('match', document.querySelector('[data-view="match"]'));
-  } else {
-    renderPlayersView();
-  }
+  renderPlayersView();
+  if (isManager() && !isAdmin()) switchView('match', document.querySelector('[data-view="match"]'));
 }
 
 // ── THEME ─────────────────────────────────────────────────────────
@@ -233,6 +280,7 @@ window.doLogout = async function() {
 
 // ── VIEW SWITCHING ────────────────────────────────────────────────
 window.switchView = function(v, btn) {
+  if (currentCoach && !canAccessNav(v)) { toast('You do not have access to that page.'); return; }
   document.querySelectorAll('.view').forEach(el => {
     el.classList.remove('active');
     el.classList.add('hidden');
@@ -249,7 +297,7 @@ window.switchView = function(v, btn) {
   if (v === 'teamreview') { document.getElementById('tr-review-output').innerHTML = ''; window.checkMissingSessions(); window.auditAttendance(); }
   if (v === 'match')     initMatchView();
   if (v === 'monthly')   initMonthlyView();
-  if (v === 'admin')     renderAdminPlayers();
+  if (v === 'admin')     window.switchAdminTab('coaches', document.querySelector('.admin-tab'));
   if (v === 'dashboard') renderDashboard();
   if (v === 'insights')  renderInsights();
   if (v === 'potential') initPotentialView();
@@ -267,10 +315,11 @@ function renderPlayersView() {
   const list = document.getElementById('players-list');
   if (!list) return;
   const filtered = Object.entries(allPlayers).filter(([id, p]) =>
-    activePlayerFilter === 'all' || p.group === activePlayerFilter
+    visibleGroups().includes(p.group) && (activePlayerFilter === 'all' || p.group === activePlayerFilter)
   );
   if (!filtered.length) {
-    list.innerHTML = '<div class="empty-state">No players found.</div>';
+    list.innerHTML = visibleGroups().length ? '<div class="empty-state">No players found.</div>'
+      : '<div class="empty-state">You have no age group yet. Ask an admin to set one for you.</div>';
     return;
   }
   filtered.sort((a, b) => a[1].lname.localeCompare(b[1].lname));
@@ -296,7 +345,7 @@ function renderPlayersView() {
 // ── PLAYER MODAL ──────────────────────────────────────────────────
 window.openPlayerModal = function(pid) {
   const p = allPlayers[pid];
-  if (!p) return;
+  if (!canSeePlayer(pid)) return;
   document.getElementById('modal-player-name').textContent = `${p.fname} ${p.lname}`;
 
   const trainingSessions = Object.values(allTraining).filter(t =>
@@ -312,7 +361,7 @@ window.openPlayerModal = function(pid) {
   }));
   const matchAvg = calcAvg(matchSessions.map(m => {
     const e = m.entries[pid];
-    return (e.performance + e.tactical + e.behaviours) / 3;
+    return (e.mindset + e.physical + e.impact) / 3;
   }));
 
   const age = p.dob ? calcAge(p.dob) : 'N/A';
@@ -336,9 +385,9 @@ window.openPlayerModal = function(pid) {
         <button class="btn-primary" onclick="closeModal('modal-player');openIDPForPlayer('${pid}');">
           View full IDP
         </button>
-        <button class="btn-secondary" onclick="closeModal('modal-player');switchView('fitness',document.querySelector('[data-view=fitness]'));setTimeout(()=>{const g=allPlayers['${pid}']?.group;if(g){document.getElementById('fit-group').value=g;loadFitnessPlayers();setTimeout(()=>{document.getElementById('fit-player').value='${pid}';loadFitnessForm();},200);}},100);">
+        ${canAccessNav('fitness') ? `<button class="btn-secondary" onclick="closeModal('modal-player');switchView('fitness',document.querySelector('[data-view=fitness]'));setTimeout(()=>{const g=allPlayers['${pid}']?.group;if(g){document.getElementById('fit-group').value=g;loadFitnessPlayers();setTimeout(()=>{document.getElementById('fit-player').value='${pid}';loadFitnessForm();},200);}},100);">
           Fitness data
-        </button>
+        </button>` : ''}
       </div>
     </div>
   `;
@@ -471,6 +520,16 @@ window.onTrainingDateChange = function() {
 
 // Called when match date changes
 window.onMatchDateChange = function() {
+  // Keep what the coach has entered for a new match if they only correct the date
+  if (!matchKey && matchReady && matchFormTouched()) { autoFillMatchBlock(); showMatchBanner(); return; }
+  if (matchKey && !confirm('Leave this saved match? Changes you have not saved will be cleared.')) {
+    document.getElementById('mr-date').value = allMatches[matchKey]?.date || '';
+    return;
+  }
+  window.loadMatchPlayers();
+};
+
+function autoFillMatchBlock() {
   const date  = document.getElementById('mr-date')?.value;
   const group = document.getElementById('mr-group')?.value;
   const next  = autoDetectBlock(date, group);
@@ -481,7 +540,7 @@ window.onMatchDateChange = function() {
     if (cycleSel) cycleSel.value = next.cycle;
     showBlockInfo('mr-block', 'mr-block-info');
   }
-};
+}
 
 window.showBlockInfo = function(selectId, infoId) {
   const sId = selectId || 'tr-block';
@@ -581,8 +640,6 @@ window.onMatchGroupChange = function() {
   const group = document.getElementById('mr-group').value;
   const compRow = document.getElementById('mr-competition-row');
   if (compRow) compRow.style.display = group === 'U18' ? 'flex' : 'none';
-  // Auto-fill block/cycle now that we know the group
-  window.onMatchDateChange();
   loadMatchPlayers();
 };
 
@@ -596,11 +653,7 @@ function initMatchView() {
   const compRow = document.getElementById('mr-competition-row');
   if (compRow) compRow.style.display = 'none';
 
-  // Reset DNA stars to 3
-  ['dna_forward','dna_ballspeed','dna_finalthird','dna_press','dna_recovery'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) { el.dataset.val = 3; el.querySelectorAll('.star').forEach((s,i) => s.classList.toggle('on', i < 3)); const cnt = el.querySelector('.star-count'); if(cnt) cnt.textContent = '3/5'; }
-  });
+  loadMatchPlayers();
 
   // Block/cycle will auto-fill once a group is selected (see onMatchGroupChange)
   // Wire date change
@@ -608,7 +661,96 @@ function initMatchView() {
   if (mrDateEl) mrDateEl.onchange = window.onMatchDateChange;
 }
 
+const DNA_KEYS = ['forward', 'ballspeed', 'finalthird', 'press', 'recovery'];
+let matchKey = null;      // the saved match being edited, or null for a new one
+let matchReady = false;   // false while the coach still has to choose between saved matches and a new one
+
+function savedMatchesOn(date, group) {
+  return Object.entries(allMatches).filter(([, m]) => m.date === date && m.group === group)
+    .sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+// True once the coach has typed or tapped something worth keeping
+function matchFormTouched() {
+  return !!document.getElementById('mr-opposition').value.trim()
+    || !!document.getElementById('mr-block-review').value.trim()
+    || [...document.querySelectorAll('#view-match .stars')].some(el => parseInt(el.dataset.val) > 0)
+    || Object.values(attendanceStatus()).some(v => v && v !== 'present');
+}
+
+function showMatchBanner() {
+  const el = document.getElementById('mr-saved');
+  const date = document.getElementById('mr-date').value;
+  const group = document.getElementById('mr-group').value;
+  const saved = group ? savedMatchesOn(date, group) : [];
+  const name = m => sfEsc(m.opposition ? 'v ' + m.opposition : 'no opposition entered') + (m.competition ? ` (${sfEsc(m.competition)})` : '');
+  if (!saved.length) { el.innerHTML = ''; return; }
+  const buttons = saved.filter(([k]) => k !== matchKey)
+    .map(([k, m]) => `<button class="btn-secondary" onclick="editSavedMatch('${k}')">Open ${name(m)}</button>`).join('')
+    + (matchKey || !matchReady ? '<button class="btn-secondary" onclick="startNewMatch()">Add another match</button>' : '');
+  const text = matchKey ? `You are editing the saved match ${name(allMatches[matchKey])}.`
+    : matchReady ? `${group} already has a match saved on this date. Saving this adds another one.`
+    : `${group} already has a match saved on this date. Open it, or add another.`;
+  el.innerHTML = `<div class="block-info-panel" style="display:block;margin-bottom:12px;"><div style="margin-bottom:8px;">${text}</div><div class="btn-row">${buttons}</div></div>`;
+}
+
+function clearMatchForm() {
+  document.getElementById('mr-opposition').value = '';
+  document.getElementById('mr-block-review').value = '';
+  document.getElementById('mr-venue').value = 'Home';
+  DNA_KEYS.forEach(k => window.setStar('dna_' + k, 0));
+}
+
+window.startNewMatch = function() {
+  matchKey = null;
+  matchReady = true;
+  clearMatchForm();
+  renderMatchPlayers();
+  autoFillMatchBlock();
+  showMatchBanner();
+};
+
+window.editSavedMatch = function(key) {
+  const m = allMatches[key];
+  if (!m) return;
+  if (!matchKey && matchReady && matchFormTouched() && !confirm('Open the saved match? What you have entered here will be cleared.')) return;
+  matchKey = key;
+  matchReady = true;
+  clearMatchForm();
+  renderMatchPlayers();
+  document.getElementById('mr-opposition').value = m.opposition || '';
+  document.getElementById('mr-block-review').value = m.blockReview || '';
+  if (m.venue) document.getElementById('mr-venue').value = m.venue;
+  if (m.competition) document.getElementById('mr-competition').value = m.competition;
+  document.getElementById('mr-block').value = m.block || '';
+  showBlockInfo('mr-block', 'mr-block-info');
+  DNA_KEYS.forEach(k => window.setStar('dna_' + k, parseInt(m.dna?.[k]) || 0));
+  Object.entries(m.entries || {}).forEach(([pid, e]) => {
+    if (!document.getElementById(`mr_row_${pid}`)) return;
+    ['mindset', 'physical', 'impact'].forEach(k => window.setStar(`mr_${k}_${pid}`, parseInt(e[k]) || 0));
+    if (POSITIONS.includes(e.position)) document.getElementById(`mr_pos_${pid}`).value = e.position;
+    if (e.attendance && e.attendance !== 'present') window.setAttendance(pid, e.attendance, 'mr');
+  });
+  showMatchBanner();
+};
+
+// Runs when the age group is chosen, and when the date changes with nothing entered yet
 window.loadMatchPlayers = function() {
+  const group = document.getElementById('mr-group').value;
+  const date  = document.getElementById('mr-date').value;
+  matchKey = null;
+  matchReady = !savedMatchesOn(date, group).length;
+  clearMatchForm();
+  if (matchReady) renderMatchPlayers();
+  else {
+    resetAttendance();
+    document.getElementById('mr-players-container').innerHTML = '<div class="empty-state">Choose a saved match above, or add another.</div>';
+  }
+  autoFillMatchBlock();
+  showMatchBanner();
+};
+
+function renderMatchPlayers() {
   const group = document.getElementById('mr-group').value;
   const container = document.getElementById('mr-players-container');
   resetAttendance();
@@ -637,22 +779,22 @@ window.loadMatchPlayers = function() {
         <div class="rating-item">
           <div class="rating-label">Mindset</div>
           <div class="rating-hint">Aggressive without the ball, calm on the ball, selfless movement</div>
-          <div class="stars" id="mr_mindset_${id}" data-val="3">${buildStars(`mr_mindset_${id}`, 3)}</div>
+          <div class="stars" id="mr_mindset_${id}" data-val="0">${buildStars(`mr_mindset_${id}`, 0)}</div>
         </div>
         <div class="rating-item">
           <div class="rating-label">Physical</div>
           <div class="rating-hint">Repeated sprints, aggressive ball recovery, winning first contacts</div>
-          <div class="stars" id="mr_physical_${id}" data-val="3">${buildStars(`mr_physical_${id}`, 3)}</div>
+          <div class="stars" id="mr_physical_${id}" data-val="0">${buildStars(`mr_physical_${id}`, 0)}</div>
         </div>
         <div class="rating-item">
           <div class="rating-label">Impact</div>
           <div class="rating-hint">How effective were they in their position in supporting team performance?</div>
-          <div class="stars" id="mr_impact_${id}" data-val="3">${buildStars(`mr_impact_${id}`, 3)}</div>
+          <div class="stars" id="mr_impact_${id}" data-val="0">${buildStars(`mr_impact_${id}`, 0)}</div>
         </div>
       </div>
     </div>
   `).join('');
-};
+}
 
 window.saveMatchReport = async function() {
   const date        = document.getElementById('mr-date').value;
@@ -661,50 +803,46 @@ window.saveMatchReport = async function() {
   const venue       = document.getElementById('mr-venue').value;
   const competition = group === 'U18' ? (document.getElementById('mr-competition')?.value || '') : '';
   if (!date || !group) { toast('Select a date and age group.'); return; }
+  if (!matchReady) { toast('Open the saved match or add another first.'); return; }
 
   const players = Object.entries(allPlayers).filter(([id, p]) => p.group === group);
-  const entries = {};
+  const before  = matchKey ? allMatches[matchKey] || {} : {};
+  const entries = { ...(before.entries || {}) };
+  let unrated = 0;
   players.forEach(([id]) => {
     const attendance = getAttendanceForPlayer(id);
     if (attendance !== 'present') {
       entries[id] = { attendance, position: 'N/A' };
       return;
     }
-    const mindsetEl  = document.getElementById(`mr_mindset_${id}`);
-    const physicalEl = document.getElementById(`mr_physical_${id}`);
-    const impactEl   = document.getElementById(`mr_impact_${id}`);
-    const posEl      = document.getElementById(`mr_pos_${id}`);
-    if (mindsetEl) {
-      entries[id] = {
-        attendance: 'present',
-        mindset:    parseInt(mindsetEl.dataset.val   || 3),
-        physical:   parseInt(physicalEl?.dataset.val || 3),
-        impact:     parseInt(impactEl?.dataset.val   || 3),
-        position:   posEl?.value || 'N/A'
-      };
-    }
+    if (!document.getElementById(`mr_mindset_${id}`)) return;
+    const scores = ratedOnly({ mindset: `mr_mindset_${id}`, physical: `mr_physical_${id}`, impact: `mr_impact_${id}` });
+    if (Object.keys(scores).length < 3) unrated++;
+    entries[id] = { attendance: 'present', ...scores, position: document.getElementById(`mr_pos_${id}`)?.value || 'N/A' };
   });
 
-  const dnaStarVal = id => parseInt(document.getElementById(id)?.dataset.val || 3);
-  const dna = {
-    forward:    dnaStarVal('dna_forward'),
-    ballspeed:  dnaStarVal('dna_ballspeed'),
-    finalthird: dnaStarVal('dna_finalthird'),
-    press:      dnaStarVal('dna_press'),
-    recovery:   dnaStarVal('dna_recovery')
-  };
+  const dna = ratedOnly(Object.fromEntries(DNA_KEYS.map(k => [k, 'dna_' + k])));
 
   const block       = document.getElementById('mr-block')?.value       || '';
   const blockReview = document.getElementById('mr-block-review')?.value.trim() || '';
 
-  const key = `${date}_${group}`;
+  // A second match on the same date gets its own record: 2026-12-06_U18, then 2026-12-06_U18_2
+  let key = matchKey;
+  if (!key) {
+    const base = `${date}_${group}`;
+    key = base;
+    for (let n = 2; allMatches[key]; n++) key = `${base}_${n}`;
+  }
   await set(ref(db, `matches/${key}`), {
+    ...before,
     date, group, opposition, venue, competition, block, blockReview,
-    coach: currentCoach.name,
-    coachId: currentCoach.id,
+    coach: before.coach || currentCoach.name,
+    coachId: before.coachId || currentCoach.id,
     dna, entries
   });
-  toast('Match report saved.');
+  matchKey = key;
+  if (allMatches[key]) showMatchBanner();
+  toast(unrated ? `Match saved. ${unrated} player${unrated !== 1 ? 's' : ''} not fully rated yet.` : 'Match report saved.');
 };
 
 // ── MONTHLY VIEW ──────────────────────────────────────────────────
@@ -773,8 +911,8 @@ window.loadMonthlyForm = function() {
       <div style="font-size:12px;color:var(--text3);margin-bottom:12px;">${cat.sub}</div>
       <div class="rating-item" style="margin-bottom:12px;">
         <div class="rating-label">Rating</div>
-        <div class="stars" id="mo_${cat.key}_stars" data-val="${existing[cat.key]?.rating || 3}">
-          ${buildStars(`mo_${cat.key}_stars`, existing[cat.key]?.rating || 3)}
+        <div class="stars" id="mo_${cat.key}_stars" data-val="${existing[cat.key]?.rating || 0}">
+          ${buildStars(`mo_${cat.key}_stars`, existing[cat.key]?.rating || 0)}
         </div>
       </div>
       <div class="form-group">
@@ -788,8 +926,8 @@ window.loadMonthlyForm = function() {
       <div style="font-size:12px;color:var(--text3);margin-bottom:12px;">Relentless effort. Communicate early, specific, and constantly. Play forward — be brave with the ball.</div>
       <div class="rating-item" style="margin-bottom:12px;">
         <div class="rating-label">How consistently did this player show relentless effort, communicate early and specifically, and play forward with courage this term?</div>
-        <div class="stars" id="mo_nonneg_stars" data-val="${existing.nonNegotiables?.rating || 3}">
-          ${buildStars('mo_nonneg_stars', existing.nonNegotiables?.rating || 3)}
+        <div class="stars" id="mo_nonneg_stars" data-val="${existing.nonNegotiables?.rating || 0}">
+          ${buildStars('mo_nonneg_stars', existing.nonNegotiables?.rating || 0)}
         </div>
       </div>
       <div class="form-group">
@@ -806,7 +944,7 @@ window.loadMonthlyForm = function() {
       </div>
     </div>
     <div class="form-actions">
-      <button class="btn-primary" onclick="saveMonthlyReport('${pid}')">Save monthly report</button>
+      <button class="btn-primary" onclick="saveMonthlyReport('${pid}')">Save review</button>
     </div>
   `;
 
@@ -860,22 +998,20 @@ window.deleteGoal = async function(goalId) {
 
 window.saveMonthlyReport = async function(pid) {
   const month = document.getElementById('mo-month').value;
-  if (!month || !pid) { toast('Select a month and player.'); return; }
+  if (!month || !pid) { toast('Select a half term and player.'); return; }
 
   const categories = ['technical','tactical','behaviours','physical'];
   const data = {};
   categories.forEach(cat => {
-    const starsEl    = document.getElementById(`mo_${cat}_stars`);
     const commentsEl = document.getElementById(`mo_${cat}_comments`);
     data[cat] = {
-      rating:   parseInt(starsEl?.dataset.val || 3),
+      ...(starVal(`mo_${cat}_stars`) ? { rating: starVal(`mo_${cat}_stars`) } : {}),
       comments: commentsEl?.value.trim() || ''
     };
   });
-  const nnStars    = document.getElementById('mo_nonneg_stars');
   const nnComments = document.getElementById('mo_nonneg_comments');
   data.nonNegotiables = {
-    rating:   parseInt(nnStars?.dataset.val || 3),
+    ...(starVal('mo_nonneg_stars') ? { rating: starVal('mo_nonneg_stars') } : {}),
     comments: nnComments?.value.trim() || ''
   };
 
@@ -886,7 +1022,7 @@ window.saveMonthlyReport = async function(pid) {
     coachId: currentCoach.id,
     ...data
   });
-  toast('Monthly report saved.');
+  toast('Review saved.');
 };
 
 // ── IDP ───────────────────────────────────────────────────────────
@@ -910,7 +1046,7 @@ window.renderIDP = function() {
 
   if (!pid) { output.innerHTML = '<div class="empty-state">Select a player to generate their IDP.</div>'; return; }
 
-  const p = allPlayers[pid];
+  const p = canSeePlayer(pid) ? allPlayers[pid] : null;
   if (!p) { output.innerHTML = '<div class="empty-state">Player not found.</div>'; return; }
 
   output.innerHTML = buildIDPHTML(pid, termNo, {});
@@ -1494,13 +1630,11 @@ function buildIDPHTML(pid, termNo, opts) {
       </div>
 
       ${opts.print ? '' : `      <div class="idp-actions">
-        <button class="btn-secondary" onclick="emailIDPPrompt('${pid}')">Generate email</button>
         <button class="btn-secondary" onclick="toggleIDPCoachView()">${coachView ? 'Hide' : 'Show'} season chart (coach view)</button>
       </div>`}
 
       ${(() => {
-        const start = new Date().getMonth() >= 6 ? year : year - 1; // a season runs July to June
-        const season = start + '/' + (start + 1);
+        const season = currentSeason();
         const fKey = `${pid}_${season.replace('/','_')}`;
         const fd = allFitness[fKey];
         if (!fd) return '';
@@ -1592,36 +1726,6 @@ function idpBar(label, val) {
   </div>`;
 }
 
-window.emailIDPPrompt = function(pid) {
-  const p = allPlayers[pid];
-  if (!p) return;
-  const termNo = document.getElementById('idp-term').value;
-  const termLabel = { '1': 'Term 1 (Aug-Oct)', '2': 'Term 2 (Nov-Jan)', '3': 'Term 3 (Feb-Apr)', 'all': 'All terms (season to date)' }[termNo];
-  const goals = Object.values(allGoals).filter(g => g.pid === pid).slice(0, 2);
-  const termRange = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
-  const trainSessions = Object.values(allTraining).filter(t => t.entries?.[pid] && inTermRange(t.date, termRange));
-  const matchSessions = Object.values(allMatches).filter(m => m.entries?.[pid] && inTermRange(m.date, termRange));
-  const trainPerfAvg = calcAvg(trainSessions.map(t => t.entries[pid].performance));
-  const trainAttAvg  = calcAvg(trainSessions.map(t => t.entries[pid].attitude));
-  const trainCommAvg = calcAvg(trainSessions.map(t => t.entries[pid].communication));
-  const matchPerfAvg = calcAvg(matchSessions.map(m => m.entries[pid].performance));
-
-  const prompt = `Write a professional and encouraging Individual Development Plan email for ${p.fname} ${p.lname}, a ${p.pos} in the ${p.group} at Bognor Regis Town FC Academy.
-
-Term: ${termLabel}
-Training sessions attended: ${trainSessions.length}
-Matches played: ${matchSessions.length}
-Training performance avg: ${trainPerfAvg || 'N/A'}/5
-Training attitude avg: ${trainAttAvg || 'N/A'}/5
-Match performance avg: ${matchPerfAvg || 'N/A'}/5
-
-Goals:
-${goals.map(g => `- ${g.text} (${g.achieved ? 'Achieved' : 'In progress'})`).join('\n') || 'No goals set.'}
-
-Address it to the player and their parents. Be specific, honest, and constructive. Include a subject line. End with encouragement for next term. Sign off from the BRTFC Academy coaching team.`;
-
-  if (window.sendPrompt) window.sendPrompt(prompt);
-};
 
 // ── ADMIN ─────────────────────────────────────────────────────────
 window.switchAdminTab = function(tab, btn) {
@@ -1664,11 +1768,11 @@ function renderCoachesList() {
   const coaches = Object.entries(allCoaches);
   if (!coaches.length) { el.innerHTML = '<div class="empty-state">No coaches added yet.</div>'; return; }
   el.innerHTML = coaches.map(([id, c]) => `
-    <div class="data-row">
+    <div class="data-row coach-row">
       <div class="data-row-info">
         <div class="data-row-name">${c.name}</div>
         <div class="data-row-sub">
-          ${c.role_type === 'manager' ? '<span class="role-badge role-manager">Manager</span>' : c.admin ? '<span class="role-badge role-admin">Admin</span>' : '<span class="role-badge role-lead">Phase Lead</span>'}
+          ${coachLevel(c) === 'manager' ? '<span class="role-badge role-manager">Manager</span>' : c.admin ? '<span class="role-badge role-admin">Admin</span>' : '<span class="role-badge role-lead">Phase Lead</span>'}
           ${c.role || ''}
           ${c.role_type === 'manager' && c.ageGroup ? '&bull; ' + c.ageGroup : c.phase ? '&bull; Phase ' + (c.phase === '1' ? '1 (U14/U15)' : c.phase === '2' ? '2 (U16/U18)' : 'All') : ''}
         </div>
@@ -1678,13 +1782,47 @@ function renderCoachesList() {
             : `<span style="font-size:12px;color:var(--red);">&#9888; No email set — coach cannot log in</span>`}
         </div>
       </div>
-      <div style="display:flex;gap:6px;">
+      <div class="coach-actions">
+        <button class="btn-secondary" onclick="toggleCoachAccess('${id}')">Access</button>
         <button class="btn-secondary" onclick="editCoachEmail('${id}','${c.email || ''}','${c.name}')">Edit email</button>
         <button class="btn-danger" onclick="removeCoach('${id}','${c.name}')">Remove</button>
       </div>
     </div>
+    <div class="form-card hidden" id="access_${id}">
+      <div class="form-row">
+        <div class="form-group"><label>Job title</label><input type="text" id="acc_role_${id}" value="${sfEsc(c.role || '').replace(/"/g, '&quot;')}"></div>
+        <div class="form-group"><label>Access</label>
+          <select id="acc_level_${id}" onchange="document.getElementById('acc_grp_row_${id}').classList.toggle('hidden', this.value !== 'manager')">
+            ${[['admin', 'Admin: everything'], ['phase_lead', 'Phase lead: every age group'], ['manager', 'Manager: one age group']].map(([v, t]) =>
+              `<option value="${v}"${v === coachLevel(c) ? ' selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group${coachLevel(c) === 'manager' ? '' : ' hidden'}" id="acc_grp_row_${id}"><label>Age group</label>
+          <select id="acc_grp_${id}">${PHASE_GROUPS.both.map(g => `<option${g === c.ageGroup ? ' selected' : ''}>${g}</option>`).join('')}</select>
+        </div>
+      </div>
+      <div class="btn-row"><button class="btn-primary" onclick="saveCoachAccess('${id}')">Save access</button></div>
+    </div>
   `).join('');
 }
+
+function coachLevel(c) { return c.admin === true ? 'admin' : c.role_type === 'manager' ? 'manager' : 'phase_lead'; }
+window.toggleCoachAccess = id => document.getElementById(`access_${id}`).classList.toggle('hidden');
+
+window.saveCoachAccess = async function(id) {
+  if (!isAdmin()) return;
+  const c = allCoaches[id];
+  const level = document.getElementById(`acc_level_${id}`).value;
+  if (id === currentCoach.id && level !== 'admin') { toast('You cannot remove your own admin access.'); return; }
+  const changes = {
+    role: document.getElementById(`acc_role_${id}`).value.trim(),
+    admin: level === 'admin',
+    role_type: level === 'manager' ? 'manager' : 'phase_lead'
+  };
+  if (level === 'manager') changes.ageGroup = document.getElementById(`acc_grp_${id}`).value;
+  await update(ref(db, `coaches/${id}`), changes);
+  toast(`Access saved for ${c.name}. They need to refresh the app.`);
+};
 
 window.removeCoach = async function(id, name) {
   if (!confirm(`Remove ${name}?`)) return;
@@ -2081,6 +2219,7 @@ function resetAttendance() {
   Object.keys(attendanceState).forEach(k => delete attendanceState[k]);
 }
 
+function attendanceStatus() { return attendanceState; }
 function getAttendanceForPlayer(pid) {
   return attendanceState[pid] || 'present';
 }
@@ -2173,7 +2312,7 @@ window.loadWeekly = function() {
     });
     if (weeklyVal !== null) return weeklyVal;
     if (vals.length) return Math.min(5, Math.max(1, Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)));
-    return 3;
+    return 0;
   };
 
   box.innerHTML = banner + players.map(([pid, p]) => {
@@ -2216,29 +2355,33 @@ window.saveWeeklyRatings = async function() {
   if (!group || !wkSessions.length) { toast('Nothing to save.'); return; }
 
   const updates = {};
-  let rated = 0;
+  let rated = 0, left = 0;
   Object.entries(allPlayers).filter(([id, p]) => p.group === group).forEach(([pid]) => {
     const vals = {};
     for (const m of WK_METRICS) {
       const el = document.getElementById(`wk_${m.id}_${pid}`);
-      if (!el) return;            // player was not rated (not present all week)
-      vals[m.key] = parseInt(el.dataset.val || 3);
+      if (!el) return;            // player was not present all week
+      vals[m.key] = starVal(el.id) || null;   // null clears a score, so "not rated" is never stored
     }
+    const any = Object.values(vals).some(Boolean);
+    const had = wkSessions.some(s => WK_METRICS.some(m => s.entries?.[pid]?.[m.key]));
+    if (!any && !had) { left++; return; }
     let wrote = false;
     wkSessions.forEach(s => {
       const e = s.entries?.[pid];
       if (!e || (e.attendance && e.attendance !== 'present')) return;
       const base = `training/${s.key}/entries/${pid}`;
       WK_METRICS.forEach(m => { updates[`${base}/${m.key}`] = vals[m.key]; });
-      updates[`${base}/weekly`] = weekStart;
+      updates[`${base}/weekly`] = any ? weekStart : null;
       wrote = true;
     });
-    if (wrote) rated++;
+    if (wrote && any) rated++;
+    if (!Object.values(vals).every(Boolean)) left++;
   });
 
-  if (!Object.keys(updates).length) { toast('No players to rate this week.'); return; }
+  if (!Object.keys(updates).length) { toast('Nothing rated yet.'); return; }
   await update(ref(db), updates);
-  toast(`Weekly ratings saved for ${rated} player${rated !== 1 ? 's' : ''}.`);
+  toast(`Weekly ratings saved for ${rated} player${rated !== 1 ? 's' : ''}.${left ? ` ${left} still to finish.` : ''}`);
 };
 
 // ── EDIT SESSIONS ────────────────────────────────────────────────
@@ -2966,59 +3109,6 @@ window.deleteDataBefore = async function() {
 // was drifting. Resets ALL training and match sessions to Block 1, ordering
 // the Cycle 1 stage (recognition/execution/application) by date within each
 // group so the sequence still reads correctly.
-window.correctBlockData = async function() {
-  const confirmed = confirm(
-    'This will reset the BLOCK and CYCLE on every training session and match report to Block 1, ' +
-    'ordering Recognition / Execution / Application by date within each age group.\n\n' +
-    'Use this only if all data recorded so far genuinely belongs to Block 1.\n\n' +
-    'This cannot be undone. Continue?'
-  );
-  if (!confirmed) return;
-
-  setStatus('correct-status', 'Correcting...', true);
-
-  const stageOrder = ['recognition', 'execution', 'application'];
-  const collections = ['training', 'matches'];
-  let totalUpdated = 0;
-  let errors = [];
-
-  // Group all sessions (training + matches) by age group, sorted by date,
-  // so the earliest sessions become Recognition, then Execution, then Application.
-  const groups = ['U14', 'U15', 'U16', 'U18'];
-
-  for (const grp of groups) {
-    try {
-      const sessions = [];
-      for (const col of collections) {
-        const snap = await get(ref(db, col));
-        const entries = snap.val() || {};
-        Object.entries(entries).forEach(([key, val]) => {
-          if (val.group === grp && val.date) {
-            sessions.push({ col, key, date: val.date });
-          }
-        });
-      }
-      sessions.sort((a, b) => a.date.localeCompare(b.date));
-
-      // Split into up to 3 roughly-even date-ordered chunks -> recognition, execution, application
-      const chunkCount = Math.min(3, sessions.length);
-      for (let i = 0; i < sessions.length; i++) {
-        const stageIdx = chunkCount <= 1 ? 0 : Math.min(2, Math.floor((i / sessions.length) * 3));
-        const cycle = stageOrder[stageIdx];
-        await update(ref(db, `${sessions[i].col}/${sessions[i].key}`), { block: '1', cycle });
-        totalUpdated++;
-      }
-    } catch(err) {
-      errors.push(`${grp}: ${err.message}`);
-    }
-  }
-
-  const msg = errors.length
-    ? `Updated ${totalUpdated} sessions. Errors: ${errors.join(', ')}`
-    : `Done. ${totalUpdated} session${totalUpdated !== 1 ? 's' : ''} set to Block 1 across all groups.`;
-  setStatus('correct-status', msg, errors.length === 0);
-};
-
 // ── FITNESS DATA ─────────────────────────────────────────────────
 window.saveFitnessData = async function(pid) {
   const sprint10  = document.getElementById('fit-sprint10')?.value || '';
@@ -3029,7 +3119,7 @@ window.saveFitnessData = async function(pid) {
   const sprint30r = document.getElementById('fit-sprint30-retest')?.value || '';
   const yoyor     = document.getElementById('fit-yoyo-retest')?.value || '';
   const cmjr      = document.getElementById('fit-cmj-retest')?.value || '';
-  const season    = document.getElementById('fit-season-sel')?.value || document.getElementById('fit-season')?.value || new Date().getFullYear() + '/' + (new Date().getFullYear()+1);
+  const season    = document.getElementById('fit-season-sel')?.value || document.getElementById('fit-season')?.value || currentSeason();
   if (!pid) { toast('No player selected.'); return; }
   const key = `${pid}_${season.replace('/','_')}`;
   await set(ref(db, `fitness/${key}`), {
@@ -3068,7 +3158,7 @@ window.loadFitnessPlayers = function() {
 
 window.loadFitnessForm = function() {
   const pid    = document.getElementById('fit-player')?.value;
-  const season = document.getElementById('fit-season-sel')?.value || (new Date().getFullYear() + '/' + (new Date().getFullYear()+1));
+  const season = document.getElementById('fit-season-sel')?.value || (currentSeason());
   const container = document.getElementById('fit-form-container');
   if (!container) return;
   if (!pid) { container.innerHTML = ''; return; }
@@ -3076,7 +3166,7 @@ window.loadFitnessForm = function() {
 };
 
 function renderFitnessSection(pid, season) {
-  season = season || (new Date().getFullYear() + '/' + (new Date().getFullYear()+1));
+  season = season || (currentSeason());
   const key = `${pid}_${season.replace('/','_')}`;
   const f = allFitness[key] || {};
   const p = allPlayers[pid];
@@ -3142,21 +3232,30 @@ window.setDNA = function(groupId, val, btn) {
 };
 
 // ── STARS ─────────────────────────────────────────────────────────
+// 0 means not rated. Unrated scores are never saved, so they cannot pull an average towards 3.
+function starCountHTML(id, val) {
+  return val ? `${val}/5 <button type="button" class="star-clear" onclick="setStar('${id}',0)">Clear</button>` : 'Not rated';
+}
 function buildStars(id, val) {
+  val = parseInt(val) || 0;
   return [1,2,3,4,5].map(i =>
     `<span class="star${i <= val ? ' on' : ''}" onclick="setStar('${id}',${i})">★</span>`
-  ).join('') + `<span class="star-count">${val}/5</span>`;
+  ).join('') + `<span class="star-count">${starCountHTML(id, val)}</span>`;
 }
 
 window.setStar = function(id, val) {
   const row = document.getElementById(id);
   if (!row) return;
   row.dataset.val = val;
-  const stars = row.querySelectorAll('.star');
-  stars.forEach((s, i) => s.classList.toggle('on', i < val));
+  row.querySelectorAll('.star').forEach((s, i) => s.classList.toggle('on', i < val));
   const cnt = row.querySelector('.star-count');
-  if (cnt) cnt.textContent = val + '/5';
+  if (cnt) cnt.innerHTML = starCountHTML(id, val);
 };
+function starVal(id) { return parseInt(document.getElementById(id)?.dataset.val) || 0; }
+// Copies the scores that were given and leaves out the ones that were not
+function ratedOnly(map) {
+  return Object.fromEntries(Object.entries(map).map(([k, id]) => [k, starVal(id)]).filter(([, v]) => v > 0));
+}
 
 // ── HELPERS ───────────────────────────────────────────────────────
 function initials(p) {
@@ -3218,7 +3317,7 @@ function getTermRange(termNo) {
   if (termNo === 'all') return { start: '0000-01-01', end: '9999-12-31' };
   const t = termDates[termNo];
   if (t?.start && t?.end) return { start: t.start, end: t.end };
-  const y = new Date().getFullYear();
+  const y = seasonStartYear() + 1;
   const defaults = {
     1: { start: `${y-1}-08-01`, end: `${y-1}-10-31` },
     2: { start: `${y-1}-11-01`, end: `${y}-01-31` },
@@ -3298,7 +3397,6 @@ window.generateBulkIDPs = function() {
       ${playerGoals.length ? `<div class="bulk-goals"><strong>Goals:</strong> ${playerGoals.slice(0,2).map(([id,g]) => `<span class="bulk-goal-chip ${g.achieved ? 'achieved' : ''}">${g.text}</span>`).join('')}</div>` : ''}
       <div class="bulk-idp-actions">
         <button class="btn-secondary" style="font-size:13px;padding:7px 14px;" onclick="printSingleBulkIDP('${pid}')">Print IDP</button>
-        <button class="btn-secondary" style="font-size:13px;padding:7px 14px;" onclick="emailBulkIDP('${pid}','${termNo}','${termLabel}')">Generate email</button>
         <button class="btn-primary"   style="font-size:13px;padding:7px 14px;" onclick="openIDPForPlayer('${pid}')">View full IDP</button>
       </div>
     </div>`;
@@ -3398,7 +3496,7 @@ window.setPlanFocus = function(pid, i, value) {
 };
 
 window.openPlans = function(pids) {
-  planPids = pids.filter(pid => allPlayers[pid]);
+  planPids = pids.filter(canSeePlayer);
   if (!planPids.length) { toast('Select a player or age group first.'); return; }
   planFocus = {};
   planStrengths = {};
@@ -3421,34 +3519,6 @@ window.closePlans = function() {
 
 window.printSingleBulkIDP = function(pid) {
   openPlans([pid]);
-};
-
-window.emailBulkIDP = function(pid, termNo, termLabel) {
-  const p = allPlayers[pid];
-  if (!p) return;
-  const termRange    = getTermRange(termNo === 'all' ? 'all' : parseInt(termNo));
-  const trainSessions = Object.values(allTraining).filter(t => t.entries?.[pid] && inTermRange(t.date, termRange));
-  const matchSessions = Object.values(allMatches).filter(m => m.entries?.[pid] && inTermRange(m.date, termRange));
-  const trainPerfAvg  = calcAvg(trainSessions.map(t => t.entries[pid].performance));
-  const trainAttAvg   = calcAvg(trainSessions.map(t => t.entries[pid].attitude));
-  const matchPerfAvg  = calcAvg(matchSessions.map(m => m.entries[pid].performance));
-  const playerGoals   = Object.values(allGoals).filter(g => g.pid === pid).slice(0, 2);
-
-  const prompt = `Write a professional Individual Development Plan email for ${p.fname} ${p.lname}, a ${p.pos} in the ${p.group} at Bognor Regis Town FC Academy.
-
-Term: ${termLabel}
-Training sessions: ${trainSessions.length}
-Matches: ${matchSessions.length}
-Training performance avg: ${trainPerfAvg || 'N/A'}/5
-Training attitude avg: ${trainAttAvg || 'N/A'}/5
-Match performance avg: ${matchPerfAvg || 'N/A'}/5
-
-Term goals:
-${playerGoals.map(g => `- ${g.text} (${g.achieved ? 'Achieved' : 'In progress'})`).join('\n') || 'No goals set.'}
-
-Address it to ${p.fname} and their parents. Include a subject line. Be specific, constructive, and encouraging. Reference the club values: aggressive without the ball, calm on the ball, accountable to each other. Sign off from the BRTFC Academy coaching team.`;
-
-  if (window.sendPrompt) window.sendPrompt(prompt);
 };
 
 // ── DASHBOARD ─────────────────────────────────────────────────────
@@ -3753,10 +3823,10 @@ window.renderInsights = function() {
   const termRange = getTermRange(termNo);
 
   const GROUPS = ['U14','U15','U16','U18'];
-  const filteredGroups = grpFilter === 'all' ? GROUPS : [grpFilter];
+  const filteredGroups = (grpFilter === 'all' ? GROUPS : [grpFilter]).filter(g => visibleGroups().includes(g));
 
-  const termTraining = Object.values(allTraining).filter(t => inTermRange(t.date, termRange));
-  const termMatches  = Object.values(allMatches).filter(m => inTermRange(m.date, termRange));
+  const termTraining = Object.values(allTraining).filter(t => inTermRange(t.date, termRange) && visibleGroups().includes(t.group));
+  const termMatches  = Object.values(allMatches).filter(m => inTermRange(m.date, termRange) && visibleGroups().includes(m.group));
 
   const filteredPlayers = Object.entries(allPlayers)
     .filter(([id,p]) => filteredGroups.includes(p.group))
@@ -4046,7 +4116,7 @@ function initPotentialView() {
   // Populate season selector - current year back to 2024
   const sel = document.getElementById('pot-season');
   if (sel && !sel.options.length) {
-    const y = new Date().getFullYear();
+    const y = seasonStartYear();
     for (let i = y; i >= 2024; i--) {
       sel.innerHTML += `<option value="${i}/${i+1}">${i}/${i+1}</option>`;
     }
@@ -4095,7 +4165,7 @@ window.loadPotentialPlayers = function() {
           </button>
         `).join('')}
       </div>
-      ${existing?.notes !== undefined ? `<div style="margin-top:10px;">
+      ${existing ? `<div style="margin-top:10px;">
         <textarea class="pot-notes" id="pot_notes_${pid}" placeholder="Optional notes (coach only, never shown to player)..." rows="2">${existing.notes || ''}</textarea>
         <button class="btn-secondary" style="font-size:12px;padding:6px 14px;margin-top:6px;" onclick="savePotentialNotes('${pid}','${season}')">Save notes</button>
       </div>` : `<div style="margin-top:8px;">
@@ -4108,10 +4178,8 @@ window.loadPotentialPlayers = function() {
 window.setPotentialLevel = async function(pid, level, season) {
   if (!season) { toast('Select a season first.'); return; }
   const key = `${pid}_${season.replace('/','_')}`;
-  const existing = allPotential[key] || {};
-  await set(ref(db, `potential/${key}`), {
+  await update(ref(db, `potential/${key}`), {   // update, so notes already saved stay as they are
     pid, season, level,
-    notes:    existing.notes || '',
     assessedBy: currentCoach.name,
     assessedAt: new Date().toISOString(),
     group: allPlayers[pid]?.group || ''
