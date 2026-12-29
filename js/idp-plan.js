@@ -206,12 +206,19 @@ const lines = n => '<u></u>'.repeat(n);
 // Colour follows the printed figure, so two scores of 3.5 always match.
 const colour = v => +v.toFixed(1) < 2.5 ? '#C45A00' : +v.toFixed(1) <= 3.5 ? '#2A8C3F' : '#A57F12';
 
+// Within 0.15 counts as in line, the same cut off the coach screen uses
+function againstGroup(r) {
+  if (r.grp === null) return '';
+  const gap = r.avg - r.grp;
+  return Math.abs(gap) < 0.15 ? 'In line with group average' : gap > 0 ? 'Above group average' : 'Below group average';
+}
+
 function scoreTable(rows) {
-  return `<h2>My scores so far</h2><table><tr><th></th><th>Aug to Oct</th><th>Since Nov</th><th>Season</th><th></th><th>Group average</th></tr>
+  return `<h2>My scores so far</h2><table><tr><th></th><th>Aug to Oct</th><th>Since Nov</th><th>Season</th><th></th><th>Compared with my group</th></tr>
     ${rows.map(r => `<tr><td>${esc(r.label)}</td><td>${r.first === null ? '' : r.first.toFixed(1)}</td><td>${r.second === null ? '' : r.second.toFixed(1)}</td>
       <td><b style="color:${colour(r.avg)}">${r.avg.toFixed(1)}</b></td>
       <td class="bar"><div><s style="width:${r.avg * 20}%;background:${colour(r.avg)}"></s>${r.grp === null ? '' : `<em style="left:${r.grp * 20}%"></em>`}</div></td>
-      <td>${r.grp === null ? '' : r.grp - r.avg >= 0.05 ? (r.grp - r.avg).toFixed(1) + ' to close' : 'At or above'}</td></tr>`).join('')}
+      <td>${againstGroup(r)}</td></tr>`).join('')}
     </table><p class="key">Scores are out of 5. Orange is below 2.5, green is 2.5 to 3.5, gold is above 3.5. The dark line shows the group average.</p>`;
 }
 
@@ -228,7 +235,7 @@ export function planHTML(d) {
   const options = strengthOptions(d.pos);
   const facts = r => [
     r.first !== null && r.second !== null && r.second - r.first >= 0.25 ? `Up ${(r.second - r.first).toFixed(1)} since October.` : '',
-    r.grp !== null && r.avg - r.grp >= 0.15 ? `Above the group average by ${(r.avg - r.grp).toFixed(1)}.` : ''
+    againstGroup(r) === 'Above group average' ? 'Above group average.' : ''
   ].filter(Boolean).join(' ');
   const strengthBoxes = [0, 1].map(i => {
     const pick = options.find(o => o[0] === d.picked[i]);
