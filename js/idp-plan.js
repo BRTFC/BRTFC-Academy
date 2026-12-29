@@ -80,6 +80,71 @@ const ROLES = {
 };
 const ROLE_OF = { GK: 'GK', CB: 'CB', RB: 'FB', LB: 'FB', RW: 'W', LW: 'W', CDM: 'CM', CM: 'CM', CAM: 'CM', CF: 'CF', ST: 'CF' };
 
+// Specific strengths a coach can pick, by role. Taken from the curriculum position profiles.
+const STRENGTHS = {
+  GK: [
+    ['Set before the shot', 'Your feet are still and your hands are ready when the shot comes.'],
+    ['Safe parries', 'You push shots wide, away from the danger area.'],
+    ['Brave in 1v1s', 'You hold your shape until the attacker commits.'],
+    ['Commands the box', 'You call early and come for crosses.'],
+    ['Reads balls in behind', 'You decide early to come or hold, and you commit.'],
+    ['Organises the back line', 'Your voice keeps the defence in the right place.'],
+    ['Plays out with purpose', 'You find a teammate, short or long.'],
+    ['Starts attacks fast', 'You look up and release the ball early after a save.']],
+  CB: [
+    ['Wins first contact', 'You attack the ball in the air and on the ground.'],
+    ['Reacts to second balls', 'You are first to the loose ball.'],
+    ['Plays forward', 'You find a forward pass when it is on.'],
+    ['Calm under the press', 'You keep the ball when a player closes you down.'],
+    ['Steps into midfield', 'You drive forward with the ball when you have space.'],
+    ['Reads danger', 'You step up and intercept before the pass arrives.'],
+    ['Organises the line', 'You keep the defence compact with your voice.'],
+    ['Recovers fast', 'You sprint back and get goal side.']],
+  FB: [
+    ['Strong in 1v1 defending', 'You stay on your feet and win your duels.'],
+    ['Tracks runners', 'You stay with the winger and block the easy ball.'],
+    ['Overlaps and underlaps', 'You time your run to create a 2v1.'],
+    ['Quality of delivery', 'Your crosses and cutbacks find teammates.'],
+    ['Recovers fast', 'You sprint back and get goal side when we lose it.'],
+    ['Good support angles', 'You give the ball carrier a safe pass.'],
+    ['Picks when to join in', 'You know when to stay and when to attack.'],
+    ['Drives forward', 'You carry the ball into space when we win it.']],
+  W: [
+    ['Attacks defenders 1v1', 'You drive at your full back and get past them.'],
+    ['Close control', 'You keep the ball in tight areas.'],
+    ['Final ball', 'Your crosses and passes create chances.'],
+    ['Comes inside to hurt teams', 'You move onto your strong foot to shoot or combine.'],
+    ['Runs in behind', 'You sprint into space as soon as we win the ball.'],
+    ['Starts the press', 'You press their full back and the team follows.'],
+    ['Tracks back', 'You get goal side and help your full back.'],
+    ['Holds the width', 'You stretch the pitch and make space for others.']],
+  CM: [
+    ['Receives on the half turn', 'You open your body and see forward before the ball comes.'],
+    ['Plays through the lines', 'You find passes that take opponents out of the game.'],
+    ['Controls the tempo', 'You know when to speed the game up and when to slow it.'],
+    ['Calm in tight areas', 'You keep the ball when two players press you.'],
+    ['Wins the ball back', 'You press at the right time and win your duels.'],
+    ['Blocks passing lanes', 'You protect the back four with your position.'],
+    ['Arrives late in the box', 'You time your run and become a goal threat.'],
+    ['Reads second balls', 'You get to the loose ball first.']],
+  CF: [
+    ['Holds the ball up', 'You keep the ball with a defender on your back.'],
+    ['Links the play', 'You bring midfielders and wingers into the attack.'],
+    ['Runs in behind', 'You time your run and stretch the defence.'],
+    ['Finishes under pressure', 'You stay calm and hit the target.'],
+    ['Leads the press', 'You wait for the trigger, then go. The team follows.'],
+    ['Makes space for others', 'You move defenders so a teammate can receive.'],
+    ['Strong in the air', 'You compete for high balls and set pieces.'],
+    ['Combines in tight areas', 'You play quick passes near the box.']]
+};
+const STRENGTHS_ALL = [
+  ['Talks early', 'You give teammates clear information before the ball arrives.'],
+  ['Reacts to mistakes', 'You move on and win your next action.'],
+  ['Sets the training standard', 'You work at match speed from the first practice.'],
+  ['Helps teammates', 'You support others with your words and your work.']
+];
+export const strengthOptions = pos => [...(STRENGTHS[ROLE_OF[pos]] || []), ...STRENGTHS_ALL];
+
 const lines = n => '<u></u>'.repeat(n);
 // Colour follows the printed figure, so two scores of 3.5 always match.
 const colour = v => +v.toFixed(1) < 2.5 ? '#C45A00' : +v.toFixed(1) <= 3.5 ? '#2A8C3F' : '#A57F12';
@@ -93,7 +158,7 @@ function scoreTable(rows) {
     </table><p class="key">Scores are out of 5. Orange is below 2.5, green is 2.5 to 3.5, gold is above 3.5. The dark line shows the group average.</p>`;
 }
 
-// d: { name, group, pos, strengths[], focus[], rows[], comments[{label,text}], note, when, next, showScores }
+// d: { name, group, pos, strengths[], picked[], focus[], rows[], comments[{label,text}], note, when, next, showScores }
 export function planHTML(d) {
   const role = ROLES[ROLE_OF[d.pos]] || null;
   const keeper = d.pos === 'GK';
@@ -102,9 +167,19 @@ export function planHTML(d) {
   const foot = '<footer><span>Bognor Regis Town FC Academy</span><span>For the player and their parent or carer</span></footer>';
   const goal = n => `<div class="goal"><b>My goal</b>${lines(n)}</div>`;
 
-  const strengths = d.strengths.length
-    ? d.strengths.map(k => `<div class="tint"><b>${esc(d.labels[k])}</b>${FOCUS_TEXT[k].strong}</div>`).join('')
-    : `<div class="write wide">${lines(2)}</div>`;
+  // A coach's pick comes first. Without one, fall back to the best scores and say what the numbers show.
+  const options = strengthOptions(d.pos);
+  const facts = r => [
+    r.first !== null && r.second !== null && r.second - r.first >= 0.25 ? `Up ${(r.second - r.first).toFixed(1)} since October.` : '',
+    r.grp !== null && r.avg - r.grp >= 0.15 ? `Above the group average by ${(r.avg - r.grp).toFixed(1)}.` : ''
+  ].filter(Boolean).join(' ');
+  const strengthBoxes = [0, 1].map(i => {
+    const pick = options.find(o => o[0] === d.picked[i]);
+    if (pick) return `<div class="tint"><b>${pick[0]}</b>${pick[1]}</div>`;
+    const r = d.rows.find(x => x.key === d.strengths[i]);
+    return r ? `<div class="tint"><b>${esc(r.label)}</b>${FOCUS_TEXT[r.key].strong} ${d.showScores ? facts(r) : ''}</div>` : '';
+  }).filter(Boolean);
+  const strengths = strengthBoxes.length ? strengthBoxes.join('') : `<div class="write wide">${lines(2)}</div>`;
 
   const focus = keeper
     ? KEEPER_AREAS.map((a, i) => `<div class="focus"><h3><i>${i + 1}</i>${a[0]}</h3><p><b>What good looks like</b>${a[1]}</p>${goal(2)}</div>`).join('')

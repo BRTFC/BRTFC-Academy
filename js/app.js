@@ -1,7 +1,7 @@
 import { db, auth, ref, set, get, push, update, remove, onValue, child,
          signInWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged }
   from './firebase.js';
-import { planHTML, fitSheets } from './idp-plan.js';
+import { planHTML, fitSheets, strengthOptions } from './idp-plan.js';
 
 // ── STATE ────────────────────────────────────────────────────────
 let currentCoach = null;
@@ -3319,10 +3319,12 @@ window.printBulkIDPs = function() {
 };
 
 // ── PRINTED IDP ──────────────────────────────────────────────────
-// Opens a preview of the two sided IDP, then prints it. Reads data only, saves nothing.
+// Opens a preview of the two sided IDP, then prints it.
+// The only thing it saves is the coach's picks, as two extra fields on the player: idpStrengths and idpFocus.
 // The preview stays open until the coach closes it, because phones report printing as finished too early.
 let planPids = [];
 let planFocus = {};
+let planStrengths = {};
 
 function planData(pid, opts) {
   const p = allPlayers[pid];
@@ -3340,9 +3342,9 @@ function planData(pid, opts) {
   const names = { technical: 'On the ball', tactical: 'Game understanding', behaviours: 'Compete and commit', physical: 'Physical', nonNegotiables: 'Our standards' };
   return {
     name: `${p.fname} ${p.lname}`, group: p.group, pos: p.pos,
-    labels: Object.fromEntries(SF_METRICS.map(m => [m.key, m.label])),
     strengths: sf.strengths.map(r => r.key),
-    focus: planFocus[pid] || (planFocus[pid] = sf.focus.map(r => r.key)),
+    picked: planStrengths[pid] || (planStrengths[pid] = [0, 1].map(i => p.idpStrengths?.[i] || '')),
+    focus: planFocus[pid] || (planFocus[pid] = [0, 1].map(i => p.idpFocus ? p.idpFocus[i] || '' : sf.focus[i]?.key || '')),
     rows: sf.rows.map(r => ({ ...r, first: half(r, t1), second: half(r, nov) })),
     comments: Object.keys(names).map(k => ({ label: names[k], text: (reports[0]?.[k]?.comments || '').trim() })).filter(c => c.text),
     note: (p.idpNote || '').trim(),
@@ -3360,9 +3362,12 @@ window.renderPlans = function() {
   pages.style.zoom = 1;
   pages.innerHTML = planPids.map(pid => {
     const d = planData(pid, opts);
-    const pick = d.pos === 'GK' ? '' : `<div class="plan-pick">${[0, 1].map(i => `<label>Focus ${i + 1}
-      <select onchange="setPlanFocus('${pid}',${i},this.value)"><option value="">Write by hand</option>
-      ${SF_METRICS.map(m => `<option value="${m.key}"${d.focus[i] === m.key ? ' selected' : ''}>${m.label}</option>`).join('')}</select></label>`).join('')}</div>`;
+    const select = (label, fn, i, first, list, value) => `<label>${label} ${i + 1}
+      <select onchange="${fn}('${pid}',${i},this.value)"><option value="">${first}</option>
+      ${list.map(([v, t]) => `<option value="${v}"${value === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+    const pick = `<div class="plan-pick">
+      ${[0, 1].map(i => select('Strength', 'setPlanStrength', i, 'From scores', strengthOptions(d.pos).map(o => [o[0], o[0]]), d.picked[i])).join('')}
+      ${d.pos === 'GK' ? '' : [0, 1].map(i => select('Focus', 'setPlanFocus', i, 'Write by hand', SF_METRICS.map(m => [m.key, m.label]), d.focus[i])).join('')}</div>`;
     return `<div class="plan-player">${pick}${planHTML(d)}</div>`;
   }).join('');
   const fits = fitSheets(pages);
@@ -3371,17 +3376,32 @@ window.renderPlans = function() {
   pages.style.zoom = Math.min(1, window.innerWidth / 800);
 };
 
-window.setPlanFocus = function(pid, i, key) {
-  const top = document.getElementById('plan-pages').scrollTop;
-  planFocus[pid][i] = key;
+async function savePlanPick(pid, field, picks) {
+  const pages = document.getElementById('plan-pages');
+  const top = pages.scrollTop;
   renderPlans();
-  document.getElementById('plan-pages').scrollTop = top;
+  pages.scrollTop = top;
+  try {
+    await update(ref(db, `players/${pid}`), { [field]: picks });
+    toast('Choice saved.');
+  } catch (e) {
+    toast('Not saved. It will still print, but check your connection.');
+  }
+}
+window.setPlanStrength = function(pid, i, value) {
+  planStrengths[pid][i] = value;
+  savePlanPick(pid, 'idpStrengths', planStrengths[pid]);
+};
+window.setPlanFocus = function(pid, i, value) {
+  planFocus[pid][i] = value;
+  savePlanPick(pid, 'idpFocus', planFocus[pid]);
 };
 
 window.openPlans = function(pids) {
   planPids = pids.filter(pid => allPlayers[pid]);
   if (!planPids.length) { toast('Select a player or age group first.'); return; }
   planFocus = {};
+  planStrengths = {};
   document.getElementById('plan-count').textContent = planPids.length === 1 ? '1 player' : `${planPids.length} players`;
   document.body.classList.add('plan-open');
   renderPlans();

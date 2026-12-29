@@ -9,9 +9,9 @@ body.plan-open #plan-preview { display: flex; flex-direction: column; position: 
 .plan-warn { flex-basis: 100%; color: #A32020; font-weight: 600; }
 .plan-warn:empty { display: none; }
 #plan-pages { overflow: auto; flex: 1; padding: 16px 0 60px; }
-.plan-pick { width: 190mm; color: #1b1f1c; margin: 0 auto 11mm; display: flex; gap: 24px; align-items: center; font-size: 22px; }
+.plan-pick { width: 190mm; color: #1b1f1c; margin: 0 auto 11mm; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; align-items: center; font-size: 22px; }
 .plan-pick label { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin: 0; }
-.plan-pick select { width: auto; min-height: 40px; font: inherit; background: #fff; color: #1b1f1c; border: 1px solid #9aa39c; border-radius: 8px; padding: 6px 10px; }
+.plan-pick select { flex: 1; min-width: 0; min-height: 40px; font: inherit; background: #fff; color: #1b1f1c; border: 1px solid #9aa39c; border-radius: 8px; padding: 6px 10px; }
 
 .plan-sheet { width: 190mm; height: 270mm; position: relative; overflow: hidden; background: #fff; color: #1b1f1c; font: 10.5pt/1.4 Inter, Arial, sans-serif; margin: 0 auto 16px; outline: 8mm solid #fff; margin-bottom: 20mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .plan-sheet.plan-over { outline-color: #A32020; }
@@ -66,3 +66,5 @@ body.plan-open #plan-preview { display: flex; flex-direction: column; position: 
   .plan-sheet { margin: 0; outline: none; break-after: page; page-break-after: always; break-inside: avoid; }
   .plan-player:last-child .plan-sheet:last-child { break-after: auto; page-break-after: auto; }
 }
+
+body.plan-open .toast { z-index: 2100; }
