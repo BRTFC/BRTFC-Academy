@@ -1494,7 +1494,6 @@ function buildIDPHTML(pid, termNo, opts) {
       </div>
 
       ${opts.print ? '' : `      <div class="idp-actions">
-        <button class="btn-primary" onclick="openPlans(['${pid}'])">Print IDP</button>
         <button class="btn-secondary" onclick="emailIDPPrompt('${pid}')">Generate email</button>
         <button class="btn-secondary" onclick="toggleIDPCoachView()">${coachView ? 'Hide' : 'Show'} season chart (coach view)</button>
       </div>`}

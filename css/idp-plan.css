@@ -68,3 +68,10 @@ body.plan-open #plan-preview { display: flex; flex-direction: column; position: 
 }
 
 body.plan-open .toast { z-index: 2100; }
+
+/* On a phone the preview is scaled down, so give the pick lists a full row each and larger text */
+@media screen and (max-width: 640px) {
+  .plan-pick { grid-template-columns: 1fr; font-size: 32px; }
+  .plan-pick label { font-size: 32px; }
+  .plan-pick select { min-height: 88px; font-size: 32px; padding: 6px 20px; border-radius: 16px; }
+}
