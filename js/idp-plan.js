@@ -10,43 +10,37 @@ export const FOCUS_TEXT = {
     title: 'Set the standard in training',
     strong: 'You bring effort and intensity through the week.',
     good: 'You work at match speed from the first practice. You react first when the ball changes hands.',
-    action: 'Win the first five minutes of every practice.',
-    ask: 'When did you set the tempo tonight?'
+    action: 'Win the first five minutes of every practice.'
   },
   communication: {
     title: 'Talk earlier',
     strong: 'You help teammates with early, clear information.',
     good: 'You call before the pass arrives. Teammates can act on what you say.',
-    action: 'Give one early call each time the ball moves: "press", "hold" or "turn".',
-    ask: 'When did you call early tonight?'
+    action: 'Give one early call each time the ball moves: "press", "hold" or "turn".'
   },
   performance: {
     title: 'Take the session into the game',
     strong: 'You take on the session theme and use it.',
     good: 'You use the session theme in the game at the end, with no reminder from your coach.',
-    action: 'Know the theme before you start. Show it three times in the final game.',
-    ask: 'What was the theme tonight, and when did you use it?'
+    action: 'Know the theme before you start. Show it three times in the final game.'
   },
   mindset: {
     title: 'Aggressive without the ball, calm on it',
     strong: 'You compete without the ball and stay calm on it.',
     good: 'You press to win it back. When you have the ball, you take a look and pick the right pass.',
-    action: 'After every mistake, react within three seconds.',
-    ask: 'What did you do straight after a mistake?'
+    action: 'After every mistake, react within three seconds.'
   },
   physical: {
     title: 'Sprint, recover, go again',
     strong: 'You sprint, recover and win first contacts.',
     good: 'You sprint to recover the ball. You win first contact late in the game as well as early.',
-    action: 'Sprint on every recovery run, including the last one.',
-    ask: 'Which recovery run are you proud of?'
+    action: 'Sprint on every recovery run, including the last one.'
   },
   impact: {
     title: 'Affect the game from your position',
     strong: 'You affect matches from your position.',
     good: 'You do the main jobs of your role often enough to help the team.',
-    action: 'Pick one job from your role page. Do it five times in each half.',
-    ask: 'Which job did you pick, and how often did you do it?'
+    action: 'Pick one job from your role page. Do it five times in each half.'
   }
 };
 
@@ -87,7 +81,8 @@ const ROLES = {
 const ROLE_OF = { GK: 'GK', CB: 'CB', RB: 'FB', LB: 'FB', RW: 'W', LW: 'W', CDM: 'CM', CM: 'CM', CAM: 'CM', CF: 'CF', ST: 'CF' };
 
 const lines = n => '<u></u>'.repeat(n);
-const colour = v => v < 2.5 ? '#C45A00' : v <= 3.5 ? '#2A8C3F' : '#A57F12';
+// Colour follows the printed figure, so two scores of 3.5 always match.
+const colour = v => +v.toFixed(1) < 2.5 ? '#C45A00' : +v.toFixed(1) <= 3.5 ? '#2A8C3F' : '#A57F12';
 
 function scoreTable(rows) {
   return `<h2>My scores so far</h2><table><tr><th></th><th>Aug to Oct</th><th>Since Nov</th><th>Season</th><th></th><th>Group average</th></tr>
@@ -102,7 +97,6 @@ function scoreTable(rows) {
 export function planHTML(d) {
   const role = ROLES[ROLE_OF[d.pos]] || null;
   const keeper = d.pos === 'GK';
-  const until = d.next ? ` until ${esc(d.next)}` : '';
   const head = title => `<header><img src="images/crest.png" alt=""><div><b>${esc(d.name)}</b><span>${esc(d.group)}${role ? ', ' + role[0] : ''}</span></div>
     <div class="r">${title}<span>${esc(d.when)}<br>Next review: ${d.next ? esc(d.next) : '______________'}</span></div></header>`;
   const foot = '<footer><span>Bognor Regis Town FC Academy</span><span>For the player and their parent or carer</span></footer>';
@@ -121,7 +115,6 @@ export function planHTML(d) {
           : `<div class="focus"><h3><i>${i + 1}</i><u class="t"></u></h3><p><b>What good looks like</b>${lines(2)}</p><p><b>Do this every session</b>${lines(1)}</p>${goal(3)}</div>`;
       }).join('');
 
-  const asks = keeper ? ['Which of your four goals did you work on tonight?'] : d.focus.map(k => FOCUS_TEXT[k]?.ask).filter(Boolean);
   const comments = d.comments.length || d.note
     ? `<h2>What my coaches have seen</h2>${d.note ? `<div class="tint note">${esc(d.note)}</div>` : ''}
        ${d.comments.length ? `<div class="two">${d.comments.map(c => `<div class="tint"><b>${esc(c.label)}</b>${esc(c.text)}</div>`).join('')}</div>` : ''}`
@@ -129,7 +122,7 @@ export function planHTML(d) {
 
   return `<section class="plan-sheet"><div class="plan-in">${head('My development plan')}
       <h2>My strongest areas</h2><div class="two">${strengths}</div>
-      <h2>${keeper ? 'My four goalkeeper goals' : 'My focus'}${until}</h2><div class="two${keeper ? ' gk' : ''}">${focus}</div>
+      <h2>${keeper ? 'My four goalkeeper goals' : 'My focus'}</h2><div class="two${keeper ? ' gk' : ''}">${focus}</div>
       <h2>In my words</h2><div class="write"><div>What have I done well this season?${lines(2)}</div><div>What will I do differently?${lines(2)}</div><div>How can my coaches help me?${lines(1)}</div></div>
       <div class="sign"><div>Player</div><div>Parent or carer</div><div>Your coaching team</div><div>Date</div></div></div>${foot}</section>
     <section class="plan-sheet"><div class="plan-in">${head('My role')}
@@ -137,9 +130,8 @@ export function planHTML(d) {
         `<div class="role"><b>${t}</b><ul>${role[i + 1].map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}
       ${d.showScores && d.rows.length ? scoreTable(d.rows) : ''}
       ${comments}
-      ${asks.length ? `<h2>For parents and carers</h2><div class="tint">On the way home, try asking: ${asks.map(a => `<b>${a}</b>`).join('')}</div>` : ''}
       <h2>Halfway check with my coach</h2><div class="check"><span>Date: ______________</span><span>&#9633; On track</span><span>&#9633; Nearly</span><span>&#9633; Needs a new plan</span></div>
-      <h2>Notes from the meeting</h2><div class="write">${lines(d.showScores || comments ? 4 : 9)}</div></div>${foot}</section>`;
+      <h2>Notes from the meeting</h2><div class="write">${lines(comments ? 4 : d.showScores ? 6 : 10)}</div></div>${foot}</section>`;
 }
 
 // Shrinks a side a little if a long comment pushes it past one page. Returns false if it still will not fit.

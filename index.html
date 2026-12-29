@@ -898,8 +898,8 @@
     <button class="btn-primary" onclick="window.print()">Print</button>
     <button class="btn-secondary" onclick="closePlans()">Close</button>
     <strong id="plan-count"></strong>
-    <label>Next review <input type="text" id="plan-next" placeholder="e.g. April" onchange="renderPlans()"></label>
-    <label><input type="checkbox" id="plan-scores" onchange="renderPlans()"> Include scores</label>
+    <label>Next review <input type="text" id="plan-next" value="Start of April" onchange="renderPlans()"></label>
+    <label><input type="checkbox" id="plan-scores" checked onchange="renderPlans()"> Include scores</label>
     <span id="plan-warn" class="plan-warn"></span>
   </div>
   <div id="plan-pages"></div>
