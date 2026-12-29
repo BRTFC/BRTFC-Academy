@@ -371,10 +371,16 @@ window.openPlayerModal = function(pid) {
     <div class="modal-body">
       <div style="display:flex;gap:10px;margin-bottom:1.25rem;flex-wrap:wrap;">
         <span class="badge badge-group" style="font-size:13px;padding:4px 10px;">${p.group}</span>
-        <span class="badge badge-pos" style="font-size:13px;padding:4px 10px;">${p.pos}</span>
         <span style="font-size:13px;color:var(--text2);">DOB: ${p.dob || 'N/A'}</span>
         <span style="font-size:13px;color:var(--text2);">Age: ${age}</span>
       </div>
+      <div class="form-row">
+        <div class="form-group"><label>Main position</label>
+          <select onchange="setPlayerPosition('${pid}','pos',this.value)">${positionOptions(p.pos)}</select></div>
+        <div class="form-group"><label>Second position</label>
+          <select onchange="setPlayerPosition('${pid}','pos2',this.value)"><option value="">None</option>${positionOptions(p.pos2)}</select></div>
+      </div>
+      ${positionsPlayed(pid) ? `<div style="font-size:13px;color:var(--text2);margin-bottom:1rem;">In match reports this season: <strong>${positionsPlayed(pid)}</strong></div>` : ''}
       <div class="modal-stat-grid">
         <div class="modal-stat"><div class="modal-stat-val">${trainingSessions.length}</div><div class="modal-stat-lbl">Training sessions</div></div>
         <div class="modal-stat"><div class="modal-stat-val">${matchSessions.length}</div><div class="modal-stat-lbl">Matches</div></div>
@@ -392,6 +398,44 @@ window.openPlayerModal = function(pid) {
     </div>
   `;
   document.getElementById('modal-player').classList.remove('hidden');
+};
+
+function positionOptions(current) {
+  return (POSITIONS.includes(current) ? '' : '<option value="" disabled selected hidden>Choose</option>')
+    + POSITIONS.map(x => `<option${x === current ? ' selected' : ''}>${x}</option>`).join('');
+}
+
+// Where the player lined up in this season's match reports, most often first: "RB 6, CB 2"
+function positionsPlayed(pid) {
+  const from = `${seasonStartYear()}-07-01`;
+  const counts = {};
+  Object.values(allMatches).forEach(m => {
+    const e = m.entries?.[pid];
+    if (m.date >= from && e && (e.attendance || 'present') === 'present' && POSITIONS.includes(e.position))
+      counts[e.position] = (counts[e.position] || 0) + 1;
+  });
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([x, n]) => `${x} ${n}`).join(', ');
+}
+
+// Changes only the position on the player's record. Saved matches keep the position played on the day.
+window.setPlayerPosition = async function(pid, field, value) {
+  if (!canSeePlayer(pid) || !['pos', 'pos2'].includes(field) || (value && !POSITIONS.includes(value))) return;
+  const p = allPlayers[pid];
+  const changes = { [field]: value };
+  if (field === 'pos' && p.pos2 === value) changes.pos2 = POSITIONS.includes(p.pos) ? p.pos : '';  // swap the two
+  if (field === 'pos2' && value && value === p.pos) { toast('That is already the main position.'); openPlayerModal(pid); return; }
+  try {
+    await update(ref(db, `players/${pid}`), changes);
+    if (allPlayers[pid]) Object.assign(allPlayers[pid], changes);
+    toast(field === 'pos' ? `${p.fname} is now ${value}. Check their IDP picks.` : 'Second position saved.');
+  } catch (e) {
+    toast('Not saved. Check your connection and try again.');
+  }
+  if (document.body.classList.contains('plan-open')) {
+    const pages = document.getElementById('plan-pages'), top = pages.scrollTop;
+    renderPlans();
+    pages.scrollTop = top;
+  } else openPlayerModal(pid);
 };
 
 window.closeModal = function(id) {
@@ -3464,6 +3508,7 @@ window.renderPlans = function() {
       <select onchange="${fn}('${pid}',${i},this.value)"><option value="">${first}</option>
       ${list.map(([v, t]) => `<option value="${v}"${value === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
     const pick = `<div class="plan-pick">
+      <label class="plan-pos">Position <select onchange="setPlayerPosition('${pid}','pos',this.value)">${positionOptions(d.pos)}</select></label>
       ${[0, 1].map(i => select('Strength', 'setPlanStrength', i, 'From scores', strengthOptions(d.pos).map(o => [o[0], o[0]]), d.picked[i])).join('')}
       ${d.pos === 'GK' ? '' : [0, 1].map(i => select('Focus', 'setPlanFocus', i, 'From scores', [['blank', 'Write by hand'], ...focusOptions(d.pos).map(o => [o[0], o[0]])], d.focus[i])).join('')}</div>`;
     return `<div class="plan-player">${pick}${planHTML(d)}</div>`;

@@ -10,6 +10,7 @@ body.plan-open #plan-preview { display: flex; flex-direction: column; position: 
 .plan-warn:empty { display: none; }
 #plan-pages { overflow: auto; flex: 1; padding: 16px 0 60px; }
 .plan-pick { width: 190mm; color: #1b1f1c; margin: 0 auto 11mm; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; align-items: center; font-size: 22px; }
+.plan-pick .plan-pos { grid-column: 1 / -1; }
 .plan-pick label { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin: 0; }
 .plan-pick select { flex: 1; min-width: 0; min-height: 40px; font: inherit; background: #fff; color: #1b1f1c; border: 1px solid #9aa39c; border-radius: 8px; padding: 6px 10px; }
 
