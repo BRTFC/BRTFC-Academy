@@ -47,6 +47,10 @@ function visibleGroups() {
 }
 function canSeePlayer(pid) { return !!allPlayers[pid] && visibleGroups().includes(allPlayers[pid].group); }
 
+// Managers can open and print IDPs but not change them. Set to true to let them edit again.
+const MANAGERS_EDIT_IDPS = false;
+function canEditIDP() { return isAdmin() || !isManager() || MANAGERS_EDIT_IDPS; }
+
 // Limits every "view" menu to the age groups this coach may see
 function applyGroupLimits() {
   const groups = visibleGroups();
@@ -59,6 +63,7 @@ function applyGroupLimits() {
     if (limited && groups.length) sel.value = groups[0];
   });
   document.getElementById('players-group-filter').classList.toggle('hidden', limited);
+  document.getElementById('idp-open-btn').textContent = canEditIDP() ? 'Pick strengths and print' : 'View and print';
   document.getElementById('ins-cohort-card').classList.toggle('hidden', limited);
   if (limited) window.loadIDPPlayers();
 }
@@ -376,9 +381,9 @@ window.openPlayerModal = function(pid) {
       </div>
       <div class="form-row">
         <div class="form-group"><label>Main position</label>
-          <select onchange="setPlayerPosition('${pid}','pos',this.value)">${positionOptions(p.pos)}</select></div>
+          <select${canEditIDP() ? '' : ' disabled'} onchange="setPlayerPosition('${pid}','pos',this.value)">${positionOptions(p.pos)}</select></div>
         <div class="form-group"><label>Second position</label>
-          <select onchange="setPlayerPosition('${pid}','pos2',this.value)"><option value="">None</option>${positionOptions(p.pos2)}</select></div>
+          <select${canEditIDP() ? '' : ' disabled'} onchange="setPlayerPosition('${pid}','pos2',this.value)"><option value="">None</option>${positionOptions(p.pos2)}</select></div>
       </div>
       ${positionsPlayed(pid) ? `<div style="font-size:13px;color:var(--text2);margin-bottom:1rem;">In match reports this season: <strong>${positionsPlayed(pid)}</strong></div>` : ''}
       <div class="modal-stat-grid">
@@ -419,6 +424,7 @@ function positionsPlayed(pid) {
 
 // Changes only the position on the player's record. Saved matches keep the position played on the day.
 window.setPlayerPosition = async function(pid, field, value) {
+  if (!canEditIDP()) return;
   if (!canSeePlayer(pid) || !['pos', 'pos2'].includes(field) || (value && !POSITIONS.includes(value))) return;
   const p = allPlayers[pid];
   const changes = { [field]: value };
@@ -1030,6 +1036,7 @@ window.addMonthlyGoal = async function(pid) {
 };
 
 window.toggleGoal = async function(goalId, pid) {
+  if (!canEditIDP()) return;
   const goal = allGoals[goalId];
   if (!goal) return;
   await update(ref(db, `goals/${goalId}`), { achieved: !goal.achieved });
@@ -1659,8 +1666,8 @@ function buildIDPHTML(pid, termNo, opts) {
               ${goals.slice(0, 2).map(([id, g]) => `
                 <div class="idp-goal-item">
                   <div class="idp-goal-checkbox ${g.achieved ? 'done' : ''}"
-                    onclick="toggleGoal('${id}','${p.id}');setTimeout(renderIDP,300);"
-                    title="${g.achieved ? 'Mark incomplete' : 'Mark achieved'}"></div>
+                    ${canEditIDP() ? `onclick="toggleGoal('${id}','${p.id}');setTimeout(renderIDP,300);"
+                    title="${g.achieved ? 'Mark incomplete' : 'Mark achieved'}"` : 'style="cursor:default"'}></div>
                   <div class="idp-goal-text">
                     <div style="${g.achieved ? 'text-decoration:line-through;color:var(--text3);' : ''}">${g.text}</div>
                     <div class="idp-goal-set-by">Set by ${g.setBy} &bull; ${g.achieved ? '✓ Achieved' : 'In progress'}</div>
@@ -1726,7 +1733,7 @@ function buildIDPHTML(pid, termNo, opts) {
         <span>Confidential</span>
       </div>
     </div>
-    ${opts.print ? '' : `    <div class="form-card idp-note-editor" style="margin-top:14px;">
+    ${opts.print || !canEditIDP() ? '' : `    <div class="form-card idp-note-editor" style="margin-top:14px;">
       <div class="form-section-title">Coach note for ${p.fname}</div>
       <div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Shows under Strengths and focus areas on the IDP. It stays until you change it.</div>
       <textarea id="idp-note-input" rows="4" style="width:100%;" placeholder="Add context for the player and parents, for example why a focus area matters and one thing to work on.">${sfEsc(p.idpNote || '')}</textarea>
@@ -2650,6 +2657,7 @@ window.toggleIDPCoachView = function() {
 };
 
 window.saveIDPNote = async function(pid) {
+  if (!canEditIDP()) return;
   const text = (document.getElementById('idp-note-input')?.value || '').trim();
   if (text) {
     await update(ref(db, `players/${pid}`), {
@@ -3507,7 +3515,7 @@ window.renderPlans = function() {
     const select = (label, fn, i, first, list, value) => `<label>${label} ${i + 1}
       <select onchange="${fn}('${pid}',${i},this.value)"><option value="">${first}</option>
       ${list.map(([v, t]) => `<option value="${v}"${value === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
-    const pick = `<div class="plan-pick">
+    const pick = !canEditIDP() ? '' : `<div class="plan-pick">
       <label class="plan-pos">Position <select onchange="setPlayerPosition('${pid}','pos',this.value)">${positionOptions(d.pos)}</select></label>
       ${[0, 1].map(i => select('Strength', 'setPlanStrength', i, 'From scores', strengthOptions(d.pos).map(o => [o[0], o[0]]), d.picked[i])).join('')}
       ${d.pos === 'GK' ? '' : [0, 1].map(i => select('Focus', 'setPlanFocus', i, 'From scores', [['blank', 'Write by hand'], ...focusOptions(d.pos).map(o => [o[0], o[0]])], d.focus[i])).join('')}</div>`;
@@ -3532,10 +3540,12 @@ async function savePlanPick(pid, field, picks) {
   }
 }
 window.setPlanStrength = function(pid, i, value) {
+  if (!canEditIDP()) return;
   planStrengths[pid][i] = value;
   savePlanPick(pid, 'idpStrengths', planStrengths[pid]);
 };
 window.setPlanFocus = function(pid, i, value) {
+  if (!canEditIDP()) return;
   planFocus[pid][i] = value;
   savePlanPick(pid, 'idpFocus', planFocus[pid]);
 };
